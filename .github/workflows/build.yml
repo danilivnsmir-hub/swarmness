@@ -32,6 +32,22 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
 
+      # ASIO in the Windows app: Steinberg's ASIO SDK, used under its GPLv3 licence (Swarmness is GPLv3)
+      - name: ASIO SDK
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://www.steinberg.net/asiosdk -OutFile asiosdk.zip
+          Expand-Archive asiosdk.zip -DestinationPath "$env:RUNNER_TEMP\asiosdk"
+          $h = Get-ChildItem "$env:RUNNER_TEMP\asiosdk" -Recurse -Filter iasiodrv.h | Select-Object -First 1
+          if (-not $h) { Write-Host "no iasiodrv.h in the ASIO SDK"; exit 1 }
+          "SWARMNESS_ASIO_SDK=$($h.Directory.Parent.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "ASIO SDK: $($h.Directory.Parent.FullName)"
+
+      - name: Check ASIO is on
+        shell: pwsh
+        run: |
+          if (-not $env:SWARMNESS_ASIO_SDK) { Write-Host "no ASIO SDK"; exit 1 }
+
       - name: Configure and build
         shell: pwsh
         run: |
