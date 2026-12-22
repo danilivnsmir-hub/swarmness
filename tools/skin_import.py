@@ -13,7 +13,7 @@ them 9- or 3-slice, so only their height (and the corner width in ASSET_SPEC) ma
 
 Two fixes are done here rather than in the image generator:
   * knob_base: the scale ticks are redrawn at exactly -135..+135 degrees (11 ticks, 27 degrees apart),
-    matching the knobs' rotary range (Controls.cpp);
+    matching the knobs' rotary range (Knobs.cpp);
   * knob caps: brightness is evened out around the circle, so nothing on the cap looks lit from one
     side once it turns (the code lays the fixed light on top).
 

@@ -2,6 +2,8 @@
 
 #include <JuceHeader.h>
 #include "Parameters.h"
+#include "DSP/OutputLimiter.h"
+#include "DSP/DoubleTracker.h"
 #include "DSP/HiveBlock.h"
 #include "DSP/ShiftBlock.h"
 #include "DSP/FuzzStage.h"
@@ -284,7 +286,7 @@ private:
     bool loopMagicWas = false, loopStingWas = false;
     NoiseGate inputGate;   // the GATE of the whole chain, right after INPUT (1 ms lookahead)
     juce::SmoothedValue<float> licenceGate;   // 1 = the trial is over and no key: the dry signal passes
-    float limiterGain = 1.0f, limiterRelease = 0.001f;   // the output limiter (ceiling -0.5 dBFS, instant attack)
+    OutputLimiter limiter;
     TunerTap tunerTap;
     juce::SmoothedValue<float> tunerGain;
     std::atomic<int> pendingScene { 0 };
@@ -439,14 +441,7 @@ private:
     void processRigMixer (float* left, float* right, int numSamples) noexcept;
     /** Whether an AMP's DUAL pair is finished by a CAB later in the same run of blocks (same lane). */
     static bool cabFollowsAmp (const Chain::Plan&) noexcept;
-    /** STEREO's double-track: the right amp hears the guitar a few ms later, the gap wandering slowly (a second take). */
-    void doubleTrack (float* right, int numSamples, float amount) noexcept;
-    std::vector<float> doubleLine;
-    int doublePos = 0;
-    float doubleDelay = 0.0f;
-    modwave::RandomWalk doubleWalk;
-    float doublePhase = 0.0f;
-    swarm::FastRandom doubleRng { 0xD0B1Eu };
+    DoubleTracker doubler;   // DUAL: rig B's side as a second take
     juce::SmoothedValue<float> dualMix;   // DUAL RIG: 0 = one rig, 1 = rig A and rig B
     /** The amp / cabinet settings of a rig from its parameters (rig 0 = A, 1 = B). */
     AmpBlock::Settings ampSettingsFor (int rig, bool on) const noexcept;

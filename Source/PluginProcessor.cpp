@@ -299,10 +299,7 @@ void SwarmnessAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBl
     amp.prepare (sampleRate, maxBlockSize);
     ampR.prepare (sampleRate, maxBlockSize);
     ampRBuffer.setSize (1, maxBlockSize, false, false, true);
-    doubleLine.assign ((size_t) juce::nextPowerOfTwo ((int) (0.05 * sampleRate) + 8), 0.0f);
-    doublePos = 0;
-    doubleDelay = 0.0f;
-    doubleWalk.reset();
+    doubler.prepare (sampleRate);
     dualMix.reset (sampleRate, 0.03);
     dualMixBuf.assign ((size_t) maxBlockSize, 0.0f);
     rigScratch.setSize (1, maxBlockSize, false, false, true);
@@ -352,8 +349,7 @@ void SwarmnessAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBl
     init (bypassSmoothed,     0.02, on (p.bypass) ? 1.0f : 0.0f);
     init (trailsGain,         0.02, on (p.bypass) ? 0.0f : 1.0f);
     init (licenceGate,        0.05, licence.isAuthorised() ? 0.0f : 1.0f);
-    limiterGain = 1.0f;
-    limiterRelease = (float) (1.0 - std::exp (-1.0 / (0.12 * sampleRate)));
+    limiter.prepare (sampleRate);
     outputHold.prepare (sampleRate, maxBlockSize);
     looper.prepare (sampleRate);
     init (chainFade,          0.008, 1.0f);
@@ -402,8 +398,8 @@ void SwarmnessAudioProcessor::reset()
             d.reset();
     dryDelay.reset();
     inputGate.reset();
-    std::fill (doubleLine.begin(), doubleLine.end(), 0.0f);
-    limiterGain = 1.0f;
+    doubler.reset();
+    limiter.reset();
 }
 
 //==============================================================================
@@ -724,28 +720,12 @@ void SwarmnessAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
         }
     }
 
-    // Output limiter: a brickwall at -0.5 dBFS (instant attack, 120 ms release, linked) - the fuzz into the
-    // reverb must not clip the interface; below the ceiling it does nothing. Bypassed, it stays while the chain's
+    // Output limiter: the fuzz into the reverb must not clip the interface. Bypassed, it stays while the chain's
     // tails are in the mix and until it has let go, then it is out of the way (the bypass is the dry signal exactly)
-    if (limiterGain > 0.9999f)
-        limiterGain = 1.0f;
-    if (bypassSmoothed.getCurrentValue() < 0.999f || trailsGain.getCurrentValue() > 0.0f || limiterGain < 1.0f)
+    if (limiter.isWorking() || bypassSmoothed.getCurrentValue() < 0.999f || trailsGain.getCurrentValue() > 0.0f)
     {
-        constexpr float ceiling = 0.944f;
-        float worst = 1.0f;
-        for (int i = 0; i < numSamples; ++i)
-        {
-            float pk = 0.0f;
-            for (int ch = 0; ch < numChannels; ++ch)
-                pk = juce::jmax (pk, std::abs (audio[ch][i]));
-            const float needed = pk > ceiling ? ceiling / pk : 1.0f;
-            if (needed < limiterGain) limiterGain = needed;                                   // down at once
-            else                      limiterGain += limiterRelease * (needed - limiterGain);  // back up slowly
-            worst = juce::jmin (worst, limiterGain);
-            for (int ch = 0; ch < numChannels; ++ch)
-                audio[ch][i] *= limiterGain;
-        }
-        meters.limiterGr.store (juce::jmax (meters.limiterGr.load (std::memory_order_relaxed), -juce::Decibels::gainToDecibels (worst)), std::memory_order_relaxed);
+        const float reduction = -juce::Decibels::gainToDecibels (limiter.process (audio, numChannels, numSamples));
+        meters.limiterGr.store (juce::jmax (meters.limiterGr.load (std::memory_order_relaxed), reduction), std::memory_order_relaxed);
     }
 
     // TUNER with MUTE: silent while it is open (a short fade)
@@ -981,7 +961,7 @@ void SwarmnessAudioProcessor::processChainBlock (int block, const BlockContext& 
             {
                 float* r = ampRBuffer.getWritePointer (0);
                 juce::FloatVectorOperations::copy (r, audio[1], numSamples);
-                doubleTrack (r, numSamples, on (p.rigBDouble) ? 0.5f : 0.0f);
+                doubler.process (r, numSamples, on (p.rigBDouble) ? 0.5f : 0.0f);
                 // rig A on the left - both of its channels fed (with the left), so that when DUAL ends the amp's second
                 // channel (gate lookahead, NAM post EQ) carries on from the present, not from when DUAL began
                 float* sideA = rigScratch.getWritePointer (0);
@@ -1231,41 +1211,6 @@ CabBlock::Settings SwarmnessAudioProcessor::cabSettingsFor (int rig, bool engage
     s.levelDb = c.level->load();
     s.irLevelDb = c.irLevel->load();
     return s;
-}
-
-void SwarmnessAudioProcessor::doubleTrack (float* right, int numSamples, float amount) noexcept
-{
-    const int size = (int) doubleLine.size();
-    if (size == 0)
-        return;
-    const int mask = size - 1;
-    const float msToSamples = 0.001f * (float) currentSampleRate;
-    const float walkCoeff = modwave::RandomWalk::coeffFor (0.25f, currentSampleRate);
-    const float glide = 1.0f - std::exp (-1.0f / (0.05f * (float) currentSampleRate));   // DOUBLE turned: no zipper
-    for (int i = 0; i < numSamples; ++i)
-    {
-        doubleLine[(size_t) doublePos] = right[i];
-        doublePhase += 0.25f / (float) currentSampleRate;
-        if (doublePhase >= 1.0f)
-        {
-            doublePhase -= 1.0f;
-            doubleWalk.next (doubleRng);
-        }
-        const float wander = doubleWalk.process (walkCoeff);
-        // 0 .. 12 ms late, wandering +/- 3 ms (a few cents of drift, like two takes)
-        const float target = amount * (12.0f + 3.0f * wander) * msToSamples;
-        doubleDelay += glide * (target - doubleDelay);
-        if (doubleDelay > 0.01f)
-        {
-            const float pos = (float) doublePos - doubleDelay;
-            const float fl = std::floor (pos);
-            const int i1 = (int) fl;
-            const float frac = pos - fl;
-            right[i] = swarm::hermite (doubleLine[(size_t) ((i1 - 1) & mask)], doubleLine[(size_t) (i1 & mask)],
-                                       doubleLine[(size_t) ((i1 + 1) & mask)], doubleLine[(size_t) ((i1 + 2) & mask)], frac);
-        }
-        doublePos = (doublePos + 1) & mask;
-    }
 }
 
 //==============================================================================

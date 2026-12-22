@@ -197,10 +197,25 @@ set(SWARMNESS_GUI_SOURCES
     Source/PluginEditor.cpp
     Source/StandaloneApp.cpp
     Source/GUI/SwarmLookAndFeel.cpp
-    Source/GUI/Controls.cpp
+    Source/GUI/Knobs.cpp
+    Source/GUI/Buttons.cpp
+    Source/GUI/Selectors.cpp
+    Source/GUI/DeckControls.cpp
+    Source/GUI/Meters.cpp
+    Source/GUI/PresetBar.cpp
+    Source/GUI/StepGrid.cpp
     Source/GUI/PresetBrowser.cpp
     Source/GUI/ChainStrip.cpp
-    Source/GUI/Pages.cpp
+    Source/GUI/EqGraph.cpp
+    Source/GUI/EqPage.cpp
+    Source/GUI/ReverbPage.cpp
+    Source/GUI/DelayPage.cpp
+    Source/GUI/ModPage.cpp
+    Source/GUI/CabControls.cpp
+    Source/GUI/CabPage.cpp
+    Source/GUI/ChannelCards.cpp
+    Source/GUI/AmpPage.cpp
+    Source/GUI/WaspPage.cpp
     Source/GUI/PageLayout.cpp
     Source/GUI/GraphGeometry.cpp
     Source/GUI/EffectPages.cpp
