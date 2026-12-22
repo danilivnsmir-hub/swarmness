@@ -200,6 +200,59 @@ void testRegressionDsp()
     }
 }
 
+#if JUCE_MAC
+/** Counts this thread's allocations while it lives (malloc, new, JUCE's own - libmalloc's logging hook). */
+struct AllocationCount
+{
+    AllocationCount()  { count = 0; owner = pthread_self(); malloc_logger = hook; }
+    ~AllocationCount() { malloc_logger = nullptr; }
+    static void hook (std::uint32_t type, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uint32_t)
+    {
+        if ((type & 2) != 0 && pthread_equal (pthread_self(), owner)) ++count;   // (no thread_local here: its first use allocates)
+    }
+    static inline pthread_t owner {};
+    static inline int count = 0;
+};
+#endif
+
+void testNoAllocations()
+{
+   #if JUCE_MAC
+    std::printf ("\nThe audio thread never allocates (every factory preset played, reset() too)\n");
+    const double sr = 48000.0;
+    const auto input = makeGuitar (sr, 256 * 40);
+    juce::StringArray playing, resetting;
+    SwarmnessAudioProcessor p;
+    for (const auto& name : p.getPresetManager().getFactoryPresetNames())
+    {
+        p.getPresetManager().loadPreset (name);
+        p.prepareToPlay (sr, 256);
+        juce::AudioBuffer<float> io (input);
+        juce::MidiBuffer midi;
+        for (int b = 0; b < 40; ++b)
+        {
+            juce::AudioBuffer<float> view (io.getArrayOfWritePointers(), 2, b * 256, 256);
+            const AllocationCount counter;
+            p.processBlock (view, midi);
+            if (AllocationCount::count > 0) playing.addIfNotAlreadyThere (name);
+        }
+        const AllocationCount counter;
+        p.reset();
+        if (AllocationCount::count > 0) resetting.addIfNotAlreadyThere (name);
+    }
+    int seen = 0;
+    {
+        const AllocationCount counter;
+        void* volatile block = std::malloc (100);   // (volatile: or the compiler leaves the pair out)
+        std::free (block);
+        seen = AllocationCount::count;
+    }
+    check (seen > 0, "the counter counts");
+    check (playing.isEmpty(), "processBlock() does not allocate " + playing.joinIntoString (", ").substring (0, 200));
+    check (resetting.isEmpty(), "reset() does not allocate " + resetting.joinIntoString (", ").substring (0, 200));
+   #endif
+}
+
 void testRegressionState()
 {
     std::printf ("\nRegressions: presets, sessions, files\n");

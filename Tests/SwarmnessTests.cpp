@@ -19,6 +19,10 @@
 #endif
 
 #include <chrono>
+#if JUCE_MAC
+ #include <pthread.h>
+extern "C" { extern void (*malloc_logger) (std::uint32_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uint32_t); }   // libmalloc
+#endif
 #include <thread>
 #include <cstdio>
 
@@ -8417,6 +8421,7 @@ namespace
     {
         static const std::vector<TestCase> tests {
             { "RegressionDsp", "regressions", testRegressionDsp },
+            { "NoAllocations", "regressions", testNoAllocations },
             { "RegressionState", "regressions", testRegressionState },
             { "Tuner", "tuner", testTuner },
             { "Favourites", "favourites", testFavourites },
