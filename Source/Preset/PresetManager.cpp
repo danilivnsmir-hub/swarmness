@@ -56,7 +56,12 @@ void PresetManager::renameShadowedPresets()
     const auto dir = getPresetsDirectory();
     for (const auto& f : dir.findChildFiles (juce::File::findFiles, false, "*" + extension))
         if (const auto name = f.getFileNameWithoutExtension(); isFactoryPreset (name))
-            f.moveFileTo (dir.getNonexistentChildFile (name + " (user)", extension, false));
+        {
+            const bool starred = isFavourite (name);
+            const auto renamed = dir.getNonexistentChildFile (name + " (user)", extension, false);
+            if (f.moveFileTo (renamed) && starred)
+                setFavourite (renamed.getFileNameWithoutExtension(), true);   // (which of the two was meant is not known: both keep the star)
+        }
 }
 
 //==============================================================================

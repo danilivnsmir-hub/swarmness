@@ -122,6 +122,9 @@ public:
         }
     }
 
+    /** Audio thread: it has not been run for a while - the trims start at their values instead of gliding from the last ones. */
+    void snapTrims() noexcept { snapGains = true; }
+
     /** Audio thread: a capture is running. */
     bool isActive() const noexcept { return active != nullptr; }
 

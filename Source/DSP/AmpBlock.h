@@ -133,6 +133,7 @@ public:
         if (! settings.on && ! onGain.isSmoothing())
         {
             onGain.setCurrentAndTargetValue (0.0f);
+            namRan = false;
             return;   // off: the (delayed) signal passes untouched
         }
 
@@ -143,6 +144,12 @@ public:
         namMix.setTargetValue (useNam ? 1.0f : 0.0f);
         const bool runNam = useNam || namMix.isSmoothing();
         const bool runModel = ! useNam || namMix.isSmoothing();
+        if (runNam && ! namRan)
+        {
+            namRunner.snapTrims();
+            namEqSnap = true;
+        }
+        namRan = runNam;
 
         if (gateCurve != nullptr)
             for (int c = 0; c < numCh; ++c)
@@ -653,5 +660,5 @@ private:
     NamRunner namRunner { true };
     std::array<EqBand, 5> namEq;
     std::array<float, 5> namEqCur {};   // the EQ's knobs as they play (they glide to the settings)
-    bool namEqSnap = true;
+    bool namEqSnap = true, namRan = false;
 };

@@ -1,0 +1,2 @@
+# the Windows runner checks text out with CRLF: scripts must stay LF
+*.sh text eol=lf

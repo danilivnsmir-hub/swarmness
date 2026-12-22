@@ -178,6 +178,7 @@ public:
         if (! settings.on && ! onGain.isSmoothing())
         {
             onGain.setCurrentAndTargetValue (0.0f);
+            namRan = false;
             return;   // off: the (delayed) signal passes untouched
         }
         for (int c = 0; c < numCh; ++c)
@@ -187,6 +188,9 @@ public:
         namMix.setTargetValue (useNam ? 1.0f : 0.0f);
         const bool runNam = useNam || namMix.isSmoothing();
         const bool runWasp = ! useNam || namMix.isSmoothing();
+        if (runNam && ! namRan)
+            namRunner.snapTrims();
+        namRan = runNam;
         if (runNam)
         {
             for (int c = 0; c < numCh; ++c)
@@ -442,6 +446,7 @@ private:
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampler;
     juce::AudioBuffer<float> dryCopy, namCopy;
     NamRunner namRunner { false };   // a pedal's capture keeps its own gain
+    bool namRan = false;
     std::array<ChannelState, 2> ch {};
     int activeCharacter = 0;
     float attackHz = 150.0f;

@@ -59,6 +59,25 @@ void testRegressionDsp()
         const float late = io.getMagnitude (0, (int) sr * 10, (int) sr);
         check (late > 0.2f, juce::String::formatted ("WINGS HOLD still plays its slice after 10 s (peak %.3f)", late));
     }
+    {   // WINGS: a short HOLD, let go before its slice has played once
+        FlowGate g;
+        g.prepare (sr);
+        g.setMode (FlowGate::stutter);
+        g.setEngaged (true);
+        g.setParams (0.0f, true);
+        g.setRateHz (1.0f);
+        g.setSliceSamples (12000);
+        auto io = makeSine (sr, 256 * 300, 220.0, 0.25f);
+        const float playing = maxStep (io, 0, 48000);
+        for (int b = 0; b < 300; ++b)
+        {
+            g.setHold (b >= 200 && b < 210);   // 53 ms of a 250 ms slice
+            float* ptr[2] { io.getWritePointer (0, b * 256), io.getWritePointer (1, b * 256) };
+            g.process (ptr, 2, 256);
+        }
+        const float at = maxStep (io, 256 * 210 - 32, 256 * 212);
+        check (at < playing * 2.0f, juce::String::formatted ("WINGS: a short HOLD lets go without a click (step %.4f, playing %.4f)", at, playing));
+    }
     {   // LOOP: an overdub across the seam, and its punch in / out
         OutputLooper lp;
         lp.prepare (sr);
@@ -128,6 +147,41 @@ void testRegressionDsp()
             const float before = maxStep (io, 1024 * 30, 1024 * 39), at = maxStep (io, 1024 * 40 - 64, 1024 * 43);
             check (before > 0.0f && at < before * 1.5f, juce::String::formatted ("NAM OUTPUT glides (step %.6f, playing %.6f)", at, before));
         }
+    }
+    for (const bool wasp : { false, true })
+    {   // back to a capture: at its level at once, not down from what it played last
+        const auto file = namExample ("wavenet.nam");
+        if (! file.existsAsFile())
+            break;
+        const char* output = wasp ? ParamIDs::drvNamOutput : ParamIDs::namOutput;
+        const char* mode   = wasp ? ParamIDs::drvNam : ParamIDs::ampChannel;
+        const float namOn  = wasp ? 1.0f : (float) AmpBlock::nam;
+        auto run = [&] (float first)
+        {
+            SwarmnessAudioProcessor p;
+            resetToInit (p);
+            p.prepareToPlay (sr, 256);
+            setParam (p, ParamIDs::ampOn, wasp ? 0.0f : 1.0f);
+            setParam (p, ParamIDs::drvOn, wasp ? 1.0f : 0.0f);
+            setParam (p, mode, namOn);
+            setParam (p, output, first);
+            p.loadNamModel (file, wasp);
+            auto io = makeSine (sr, 256 * 300, 220.0, 0.05f);
+            juce::MidiBuffer midi;
+            for (int b = 0; b < 300; ++b)
+            {
+                if (b == 100) setParam (p, wasp ? ParamIDs::drvOn : ParamIDs::ampOn, 0.0f);
+                if (b == 200) { setParam (p, output, -18.0f); setParam (p, wasp ? ParamIDs::drvOn : ParamIDs::ampOn, 1.0f); }
+                juce::AudioBuffer<float> view (io.getArrayOfWritePointers(), 2, b * 256, 256);
+                p.processBlock (view, midi);
+            }
+            return io;
+        };
+        const auto loud = run (18.0f), same = run (-18.0f);
+        float worst = 0.0f;
+        for (int i = 256 * 200; i < 256 * 220; ++i)
+            worst = juce::jmax (worst, std::abs (loud.getSample (0, i) - same.getSample (0, i)));
+        check (worst < 0.002f, juce::String::formatted ("%s NAM comes back at its own OUTPUT (off by %.4f)", wasp ? "WASP" : "AMP", worst));
     }
     {   // a new start plays no old tail; the LOOP stays
         SwarmnessAudioProcessor p;
@@ -314,8 +368,11 @@ void testRegressionState()
         SwarmnessAudioProcessor p;
         p.getPresetManager().saveUserPreset ("Mine");
         dir.getChildFile ("Mine.swpreset").moveFileTo (dir.getChildFile ("Killer Bee.swpreset"));
+        dir.getChildFile ("favourites.txt").replaceWithText ("Killer Bee\n");
         SwarmnessAudioProcessor q;
         check (q.getPresetManager().getUserPresetNames().contains ("Killer Bee (user)"), "a user preset hidden by a factory one's name is listed again");
+        check (q.getPresetManager().isFavourite ("Killer Bee (user)"), "... and keeps its star");
+        dir.getChildFile ("favourites.txt").deleteFile();
     }
     {   // damaged captures: refused, not read past their end
         const auto file = namExample ("lstm.nam");

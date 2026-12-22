@@ -336,11 +336,11 @@ private:
                 switchTo (back);
             }
         }
-        // the slice is copied while its first pass (and the seam after it) plays
-        if (holding && cur.fromHeld)
-            if (const auto k = idx - cur.t0; k < cur.len + fadeLen)
+        // the slice is copied while its first pass (and the seam after it) plays - let go early, while it fades out too
+        if (const auto& h = cur.fromHeld ? cur : prev; h.fromHeld && (cur.fromHeld || fade > 0))
+            if (const auto k = idx - h.t0; k < h.len + fadeLen)
                 for (size_t c = 0; c < 2; ++c)
-                    held[c][(size_t) k] = rec[c][(size_t) ((cur.start + k) & recMask)];
+                    held[c][(size_t) k] = rec[c][(size_t) ((h.start + k) & recMask)];
 
         // a new step - with a pattern of one step, every time round
         const bool again = patternRestarted && pattern.numSteps == 1;
