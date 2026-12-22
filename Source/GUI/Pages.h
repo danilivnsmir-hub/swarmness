@@ -363,6 +363,7 @@ public:
     void mouseDoubleClick (const juce::MouseEvent&) override;
 
 private:
+    bool held = false;
     juce::Point<float> centre() const;
     float radius() const;
     float micFrom (juce::Point<float>) const;
@@ -388,6 +389,7 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
 
 private:
+    bool held = false;
     float yFor (float v) const;
     float valueAt (float y) const;
     std::unique_ptr<juce::ParameterAttachment> attachment, otherAttachment;
@@ -411,6 +413,7 @@ public:
     void mouseDoubleClick (const juce::MouseEvent&) override;
 
 private:
+    bool held = false;
     juce::Rectangle<float> track() const;
     float valueAt (float x) const;
     std::unique_ptr<juce::ParameterAttachment> attachment;

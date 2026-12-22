@@ -129,7 +129,7 @@ void TunerOverlay::timerCallback()
     // IN TUNE: in under 2 cents, out over 4
     inTuneShown = midi >= 0 && (inTuneShown ? std::abs (cents) < 4.0f : std::abs (cents) < 2.0f);
     glow += ((inTuneShown ? 1.0f : 0.0f) - glow) * 0.18f;
-    repaint();
+    repaint (panelArea.expanded (16.0f).getSmallestIntegerContainer());
 }
 
 void TunerOverlay::resized()

@@ -151,6 +151,7 @@ void UndoHistory::clear()
 {
     done.clear();
     undone.clear();
+    forgetOpenGestures();
     if (onChange != nullptr)
         onChange();
 }

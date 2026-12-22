@@ -49,6 +49,8 @@ public:
     void undo();
     void redo();
     void clear();
+    /** The editor closed: a knob held at that moment never sends its release. */
+    void forgetOpenGestures() noexcept { openGestures = 0; }
 
     /** Called when the history changes (the editor's buttons). */
     std::function<void()> onChange;

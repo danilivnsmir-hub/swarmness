@@ -214,10 +214,13 @@ void EqGraph::paint (juce::Graphics& g)
     const auto r = plotArea();
 
     // Grid (cached)
-    if (grid.isNull() || grid.getWidth() != getWidth() || grid.getHeight() != getHeight())
+    const float scale = juce::jmax (0.25f, g.getInternalContext().getPhysicalPixelScaleFactor());
+    const int gw = juce::jmax (1, juce::roundToInt ((float) getWidth() * scale)), gh = juce::jmax (1, juce::roundToInt ((float) getHeight() * scale));
+    if (grid.isNull() || grid.getWidth() != gw || grid.getHeight() != gh)
     {
-        grid = juce::Image (juce::Image::ARGB, getWidth(), getHeight(), true);
+        grid = juce::Image (juce::Image::ARGB, gw, gh, true);
         juce::Graphics gg (grid);
+        gg.addTransform (juce::AffineTransform::scale (scale));
         Ink::graphInset (gg, r);
 
         gg.setFont (small (11.5f));
@@ -255,13 +258,14 @@ void EqGraph::paint (juce::Graphics& g)
                              juce::Justification::centredLeft, false);
             }
         }
-        dots = juce::Image (juce::Image::ARGB, getWidth(), getHeight(), true);
+        dots = juce::Image (juce::Image::ARGB, gw, gh, true);
         juce::Graphics dg (dots);
+        dg.addTransform (juce::AffineTransform::scale (scale));
         juce::Path all;
         all.addRectangle (r);
         Ink::halftone (dg, all, r, Ink::ink.withAlpha (0.35f), 3.5f, [] (juce::Point<float>) { return 0.5f; });
     }
-    g.drawImageAt (grid, 0, 0);
+    g.drawImage (grid, getLocalBounds().toFloat());
 
     juce::Graphics::ScopedSaveState save (g);
     g.reduceClipRegion (r.reduced (1.0f).toNearestInt());
@@ -345,7 +349,7 @@ void EqGraph::paint (juce::Graphics& g)
         }
         juce::Graphics::ScopedSaveState s2 (g);
         g.reduceClipRegion (area);
-        g.drawImageAt (dots, 0, 0);
+        g.drawImage (dots, getLocalBounds().toFloat());
     }
     g.setColour (Colours::accent.withAlpha (0.3f));
     g.strokePath (curve, juce::PathStrokeType (9.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
@@ -2323,19 +2327,20 @@ void SpeakerFace::paint (juce::Graphics& g)
 void SpeakerFace::mouseDown (const juce::MouseEvent& e)
 {
     if (attachment == nullptr || e.mods.isPopupMenu()) return;
+    held = true;
     attachment->beginGesture();
     attachment->setValueAsPartOfGesture (micFrom (e.position) * 100.0f);
 }
 
 void SpeakerFace::mouseDrag (const juce::MouseEvent& e)
 {
-    if (attachment != nullptr && ! e.mods.isPopupMenu())
+    if (attachment != nullptr && held)
         attachment->setValueAsPartOfGesture (micFrom (e.position) * 100.0f);
 }
 
-void SpeakerFace::mouseUp (const juce::MouseEvent& e)
+void SpeakerFace::mouseUp (const juce::MouseEvent&)
 {
-    if (attachment != nullptr && ! e.mods.isPopupMenu())
+    if (std::exchange (held, false) && attachment != nullptr)
         attachment->endGesture();
 }
 
@@ -2410,19 +2415,20 @@ void DistanceRail::paint (juce::Graphics& g)
 void DistanceRail::mouseDown (const juce::MouseEvent& e)
 {
     if (attachment == nullptr || e.mods.isPopupMenu()) return;
+    held = true;
     attachment->beginGesture();
     attachment->setValueAsPartOfGesture (valueAt (e.position.y) * 100.0f);
 }
 
 void DistanceRail::mouseDrag (const juce::MouseEvent& e)
 {
-    if (attachment != nullptr && ! e.mods.isPopupMenu())
+    if (attachment != nullptr && held)
         attachment->setValueAsPartOfGesture (valueAt (e.position.y) * 100.0f);
 }
 
-void DistanceRail::mouseUp (const juce::MouseEvent& e)
+void DistanceRail::mouseUp (const juce::MouseEvent&)
 {
-    if (attachment != nullptr && ! e.mods.isPopupMenu())
+    if (std::exchange (held, false) && attachment != nullptr)
         attachment->endGesture();
 }
 
@@ -2476,19 +2482,20 @@ void Crossfader::paint (juce::Graphics& g)
 void Crossfader::mouseDown (const juce::MouseEvent& e)
 {
     if (attachment == nullptr || e.mods.isPopupMenu()) return;
+    held = true;
     attachment->beginGesture();
     attachment->setValueAsPartOfGesture (valueAt (e.position.x));
 }
 
 void Crossfader::mouseDrag (const juce::MouseEvent& e)
 {
-    if (attachment != nullptr && ! e.mods.isPopupMenu())
+    if (attachment != nullptr && held)
         attachment->setValueAsPartOfGesture (valueAt (e.position.x));
 }
 
-void Crossfader::mouseUp (const juce::MouseEvent& e)
+void Crossfader::mouseUp (const juce::MouseEvent&)
 {
-    if (attachment != nullptr && ! e.mods.isPopupMenu())
+    if (std::exchange (held, false) && attachment != nullptr)
         attachment->endGesture();
 }
 

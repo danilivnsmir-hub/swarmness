@@ -165,13 +165,13 @@ namespace
                     case settings: launchSettings (*safe->pluginHolder); break;
                     case save:     safe->pluginHolder->askUserToSaveState(); break;
                     case load:     safe->pluginHolder->askUserToLoadState(); break;
-                    case reset:    safe->resetToDefaultState(); break;
+                    case reset:    safe->resetToDefaultState(); safe->takeOverNotificationButton(); break;   // (its content is new)
                     default: break;
                 }
             });
         }
 
-        juce::Button* jucesSettings = nullptr;
+        juce::Component::SafePointer<juce::Button> jucesSettings;
         juce::TextButton ourSettings;
     };
 }

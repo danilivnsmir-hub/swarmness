@@ -47,6 +47,7 @@ void Knob::attach (juce::AudioProcessorValueTreeState& state, const juce::String
 {
     attachSlider (slider, state, id, attachment);
     slider.setTooltip (tip);
+    slider.setTitle (caption);   // (screen readers)
     MidiLearnable::tag (*this, id);
 }
 
@@ -147,6 +148,7 @@ void Fader::attach (juce::AudioProcessorValueTreeState& state, const juce::Strin
 {
     attachSlider (slider, state, id, attachment);
     slider.setTooltip (tip);
+    slider.setTitle (caption);   // (screen readers)
     MidiLearnable::tag (*this, id);
 }
 
@@ -569,10 +571,10 @@ void Footswitch::mouseDown (const juce::MouseEvent& e)
     repaint();
 }
 
-void Footswitch::mouseUp (const juce::MouseEvent& e)
+void Footswitch::mouseUp (const juce::MouseEvent&)
 {
-    if (e.mods.isPopupMenu())
-        return;
+    if (! pressed)
+        return;   // (a right click; Ctrl pressed while holding still lets go)
     pressed = false;
     if (holding)
     {
@@ -1095,7 +1097,7 @@ void PresetBar::showBrowser()
     auto* raw = browser.get();
     auto& box = juce::CallOutBox::launchAsynchronously (std::move (browser), parent->getLocalArea (&nameButton, nameButton.getLocalBounds()), parent);
     juce::Component::SafePointer<juce::CallOutBox> safeBox (&box);
-    raw->onLoaded = [this] { refresh(); };
+    raw->onLoaded = [bar = juce::Component::SafePointer<PresetBar> (this)] { if (bar != nullptr) bar->refresh(); };
     raw->onClose = [safeBox] { if (safeBox != nullptr) safeBox->dismiss(); };
 }
 
@@ -1117,7 +1119,7 @@ void PresetBar::showActionsMenu()
         extraMenuItems (menu);
     }
 
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&menuButton));
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&menuButton).withDeletionCheck (*this));
 }
 
 void PresetBar::saveAs()
@@ -1136,28 +1138,31 @@ void PresetBar::saveAs()
     {
         if (result == 1 && safe != nullptr)
         {
-            const auto name = window->getTextEditorContents ("name").trim();
-            if (name.isNotEmpty())
+            // the name it is really saved under: that is the one that may exist already
+            const auto name = PresetManager::sanitiseName (window->getTextEditorContents ("name"));
+            auto save = [safe, name]
             {
-                if (safe->presets.isFactoryPreset (name))
+                if (! safe->presets.saveUserPreset (name))
                     juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Save Preset",
-                                                            "\"" + name + "\" is a factory preset name. Please choose another name.");
-                else if (safe->presets.isUserPreset (name) && name != safe->presets.getCurrentPresetName())
-                    juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Save Preset",
-                                                        "A preset named \"" + name + "\" already exists. Replace it?", "Replace", "Cancel",
-                                                        safe.getComponent(),
-                                                        juce::ModalCallbackFunction::create ([safe, name] (int replace)
-                                                        {
-                                                            if (replace == 1 && safe != nullptr)
-                                                            {
-                                                                safe->presets.saveUserPreset (name);
-                                                                safe->refresh();
-                                                            }
-                                                        }));
-                else
-                    safe->presets.saveUserPreset (name);
+                                                            "\"" + name + "\" could not be saved. Is the presets folder writable?");
                 safe->refresh();
-            }
+            };
+            if (name.isEmpty())
+                return;
+            if (safe->presets.isFactoryPreset (name))
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Save Preset",
+                                                        "\"" + name + "\" is a factory preset name. Please choose another name.");
+            else if (safe->presets.isUserPreset (name) && name != safe->presets.getCurrentPresetName())
+                juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Save Preset",
+                                                    "A preset named \"" + name + "\" already exists. Replace it?", "Replace", "Cancel",
+                                                    safe.getComponent(),
+                                                    juce::ModalCallbackFunction::create ([safe, save] (int replace)
+                                                    {
+                                                        if (replace == 1 && safe != nullptr)
+                                                            save();
+                                                    }));
+            else
+                save();
         }
     }), true);
 }
@@ -1192,7 +1197,7 @@ void PresetBar::importPreset()
                               if (safe == nullptr || fc.getResult() == juce::File()) return;
                               if (! safe->presets.importPreset (fc.getResult()))
                                   juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Import",
-                                                                          "This file is not a valid Swarmness preset.");
+                                                                          "This file is not a valid Swarmness preset, or the presets folder is not writable.");
                               safe->refresh();
                           });
 }
@@ -1208,7 +1213,9 @@ void PresetBar::exportPreset()
                           [safe] (const juce::FileChooser& fc)
                           {
                               if (safe == nullptr || fc.getResult() == juce::File()) return;
-                              safe->presets.exportPreset (fc.getResult().withFileExtension (PresetManager::extension));
+                              if (! safe->presets.exportPreset (fc.getResult().withFileExtension (PresetManager::extension)))
+                                  juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Export",
+                                                                          "The preset could not be written there.");
                           });
 }
 
@@ -1358,6 +1365,18 @@ void StepGrid::setParam (const char* id, float value, bool gesture)
     }
 }
 
+void StepGrid::setParams (const std::map<juce::String, float>& values)
+{
+    // overlapping gestures: the undo history sees one edit
+    std::vector<std::pair<juce::RangedAudioParameter*, float>> edits;
+    for (const auto& [id, v] : values)
+        if (auto* p = state.getParameter (id))
+            edits.push_back ({ p, v });
+    for (auto& [p, v] : edits) p->beginChangeGesture();
+    for (auto& [p, v] : edits) p->setValueNotifyingHost (p->convertTo0to1 (v));
+    for (auto& [p, v] : edits) p->endChangeGesture();
+}
+
 void StepGrid::paintLevel (int step, float value)
 {
     auto* p = state.getParameter (spec.levelIds[step]);
@@ -1409,6 +1428,11 @@ void StepGrid::mouseDown (const juce::MouseEvent& e)
                 showMoveMenu (step);
             return;
         }
+        if (e.getNumberOfClicks() == 1)
+        {
+            clickedStep = step;
+            levelBeforeClick = level (step);
+        }
         lastPaintStep = step;
         lastPaintLevel = levelAt (pos.y);
         paintLevel (step, lastPaintLevel);
@@ -1437,10 +1461,12 @@ void StepGrid::mouseUp (const juce::MouseEvent&) { endPainting(); }
 
 void StepGrid::mouseDoubleClick (const juce::MouseEvent& e)
 {
-    if (! barsArea().contains (e.position))
+    if (! barsArea().contains (e.position) || e.mods.isPopupMenu())
         return;
     const int step = stepAt (e.position.x);
-    setParam (spec.levelIds[step], level (step) > 0.01f ? 0.0f : 100.0f);
+    endPainting();
+    const float before = step == clickedStep ? levelBeforeClick : level (step);
+    setParam (spec.levelIds[step], before > 0.01f ? 0.0f : 100.0f);
 }
 
 void StepGrid::showMoveMenu (int step)
@@ -1479,8 +1505,10 @@ void StepGrid::showMoveMenu (int step)
         if (r == 100)
         {
             const int mv = safe->move (step);
+            std::map<juce::String, float> all;
             for (int k = 0; k < kSteps; ++k)
-                safe->setParam (safe->spec.moveIds[k], (float) mv);
+                all[safe->spec.moveIds[k]] = (float) mv;
+            safe->setParams (all);
             return;
         }
         if (r == 500)
@@ -1490,15 +1518,19 @@ void StepGrid::showMoveMenu (int step)
         }
         if (r == 501)
         {
+            std::map<juce::String, float> all;
             for (int k = 0; k < kSteps; ++k)
-                safe->setParam (safe->spec.slideIds[k], 0.0f);
+                all[safe->spec.slideIds[k]] = 0.0f;
+            safe->setParams (all);
             return;
         }
         if (r == 300 || r == 301)
         {
+            std::map<juce::String, float> cleared;
             for (int k = 0; k < kSteps; ++k)
                 if (r == 301 || k == step)
-                    safe->setParam (safe->spec.noteIds[k], (float) swarm::StepPattern::noNote);
+                    cleared[safe->spec.noteIds[k]] = (float) swarm::StepPattern::noNote;
+            safe->setParams (cleared);
             return;
         }
         if (r >= 400)
@@ -1530,13 +1562,15 @@ void StepGrid::showFillMenu()
             return;
         }
         juce::Random rnd;
+        std::map<juce::String, float> levels;
         for (int k = 0; k < kSteps; ++k)
         {
             float v = 100.0f;
             if (r == 201) v = k % 2 == 0 ? 100.0f : 0.0f;
             if (r == 202) v = rnd.nextFloat() < 0.25f ? 0.0f : 30.0f + 70.0f * rnd.nextFloat();
-            safe->setParam (safe->spec.levelIds[k], v);
+            levels[safe->spec.levelIds[k]] = v;
         }
+        safe->setParams (levels);
     });
 }
 
@@ -1544,8 +1578,7 @@ void StepGrid::applyFill (int fill)
 {
     PresetManager::ValueMap values;
     spec.writeFill (values, fill);
-    for (const auto& [id, v] : values)
-        setParam (id.toRawUTF8(), v);
+    setParams (values);
 }
 
 void StepGrid::paint (juce::Graphics& g)

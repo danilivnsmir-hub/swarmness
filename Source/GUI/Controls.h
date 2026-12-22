@@ -21,15 +21,19 @@ namespace MidiLearnable
 /** A slider that leaves the right mouse button to the MIDI menu. */
 struct RightClickSafeSlider : public juce::Slider
 {
-    void mouseDown (const juce::MouseEvent& e) override  { if (! e.mods.isPopupMenu()) juce::Slider::mouseDown (e); }
-    void mouseDrag (const juce::MouseEvent& e) override  { if (! e.mods.isPopupMenu()) juce::Slider::mouseDrag (e); }
-    void mouseUp (const juce::MouseEvent& e) override    { if (! e.mods.isPopupMenu()) juce::Slider::mouseUp (e); }
+    // (the press decides: Ctrl pressed or let go halfway must not leave the slider held)
+    void mouseDown (const juce::MouseEvent& e) override  { held = ! e.mods.isPopupMenu(); if (held) juce::Slider::mouseDown (e); }
+    void mouseDrag (const juce::MouseEvent& e) override  { if (held) juce::Slider::mouseDrag (e); }
+    void mouseUp (const juce::MouseEvent& e) override    { if (std::exchange (held, false)) juce::Slider::mouseUp (e); }
+private:
+    bool held = false;
 };
 
 /** Toggle buttons: the right mouse button opens the MIDI menu instead of switching. */
 #define SWARM_RIGHT_CLICK_SAFE_BUTTON \
-    void mouseDown (const juce::MouseEvent& e) override { if (! e.mods.isPopupMenu()) juce::ToggleButton::mouseDown (e); } \
-    void mouseUp (const juce::MouseEvent& e) override   { if (! e.mods.isPopupMenu()) juce::ToggleButton::mouseUp (e); }
+    void mouseDown (const juce::MouseEvent& e) override { rightClickSafeHeld = ! e.mods.isPopupMenu(); if (rightClickSafeHeld) juce::ToggleButton::mouseDown (e); } \
+    void mouseUp (const juce::MouseEvent& e) override   { if (std::exchange (rightClickSafeHeld, false)) juce::ToggleButton::mouseUp (e); } \
+    bool rightClickSafeHeld = false;
 
 //==============================================================================
 /** Rotary knob with caption above and live value readout below. */
@@ -289,6 +293,8 @@ private:
     bool slide (int step) const;      // the step glides into its repeat
     int numSteps() const;
     void setParam (const char* id, float value, bool gesture = true);
+    /** Many steps in one edit (one undo step). */
+    void setParams (const std::map<juce::String, float>& values);
     void paintLevel (int step, float value);
     void endPainting();
     void showMoveMenu (int step);
@@ -311,6 +317,8 @@ private:
     std::vector<juce::RangedAudioParameter*> painting;   // params inside a gesture while dragging
     int lastPaintStep = -1;
     float lastPaintLevel = 0.0f;
+    int clickedStep = -1;            // the first click of a double one paints the step: what it was before that
+    float levelBeforeClick = 0.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (StepGrid)
 };

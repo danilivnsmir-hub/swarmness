@@ -255,7 +255,7 @@ MainPanel::MainPanel (SwarmnessAudioProcessor& p)
     tunerButton.onClick = [this] { tunerOverlay.open(); };
 
     Knob::alwaysShowValues = processor.getUiValues();
-    presetBar.extraMenuItems = [this] (juce::PopupMenu& m)
+    presetBar.extraMenuItems = [this] (juce::PopupMenu& m)   // (the menu goes when the bar does)
     {
         m.addItem ("Compact window (phones, small screens)", true, compact, [this] { setCompact (! compact); });
         m.addItem ("Always show knob values", true, Knob::alwaysShowValues, [this]
@@ -293,6 +293,7 @@ MainPanel::MainPanel (SwarmnessAudioProcessor& p)
 MainPanel::~MainPanel()
 {
     processor.getLicence().onChange = nullptr;   // no more callbacks into a panel that is gone
+    processor.getUndo().forgetOpenGestures();
 }
 
 
@@ -634,12 +635,13 @@ bool MainPanel::handleUndoKey (const juce::KeyPress& key)
     if (! mods.isCommandDown())
         return false;
     const auto ch = juce::CharacterFunctions::toLowerCase (key.getTextCharacter() != 0 ? key.getTextCharacter() : (juce::juce_wchar) key.getKeyCode());
-    if (ch == 'z' && ! mods.isShiftDown())
-        processor.getUndo().undo();
-    else if ((ch == 'z' && mods.isShiftDown()) || ch == 'y')
-        processor.getUndo().redo();
+    auto& history = processor.getUndo();
+    if (ch == 'z' && ! mods.isShiftDown() && history.canUndo())
+        history.undo();
+    else if (((ch == 'z' && mods.isShiftDown()) || ch == 'y') && history.canRedo())
+        history.redo();
     else
-        return false;
+        return false;   // nothing of ours: the host's own undo may want the key
     tick();
     return true;
 }
@@ -859,8 +861,22 @@ juce::PopupMenu MainPanel::midiMenu (const juce::String& paramID, int value, int
             w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
             w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, block, w] (int r)
             {
-                if (safe != nullptr && r == 1)
-                    safe->processor.getPresetManager().saveUserBlockPreset (block, w->getTextEditorContents ("name"));
+                if (safe == nullptr || r != 1)
+                    return;
+                const auto wanted = PresetManager::sanitiseName (w->getTextEditorContents ("name"));
+                auto save = [safe, block, wanted]
+                {
+                    if (! safe->processor.getPresetManager().saveUserBlockPreset (block, wanted))
+                        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Save settings", "They could not be saved.");
+                };
+                if (wanted.isEmpty())
+                    return;
+                if (safe->processor.getPresetManager().getUserBlockPresets (block).contains (wanted, true))
+                    juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Save settings",
+                                                        "\"" + wanted + "\" already exists. Replace it?", "Replace", "Cancel", safe.getComponent(),
+                                                        juce::ModalCallbackFunction::create ([safe, save] (int replace) { if (replace == 1 && safe != nullptr) save(); }));
+                else
+                    save();
             }), true);
         });
         menu.addSubMenu (name + " presets of yours", user);
@@ -1019,14 +1035,16 @@ MainPanel::LicencePanel::LicencePanel (SwarmnessAudioProcessor& p) : processor (
         status = "Contacting the store...";
         repaint();
         juce::Component::SafePointer<LicencePanel> safe (this);
-        processor.getLicence().activate (keyEditor.getText(), [safe] { if (safe != nullptr) safe->refresh(); });
+        if (! processor.getLicence().activate (keyEditor.getText(), [safe] { if (safe != nullptr) safe->refresh(); }))
+            refresh();
     };
     deactivateButton.onClick = [this]
     {
         status = "Contacting the store...";
         repaint();
         juce::Component::SafePointer<LicencePanel> safe (this);
-        processor.getLicence().deactivate ([safe] { if (safe != nullptr) safe->refresh(); });
+        if (! processor.getLicence().deactivate ([safe] { if (safe != nullptr) safe->refresh(); }))
+            refresh();
     };
     buyButton.onClick = [] { juce::URL (Licence::kStoreUrl).launchInDefaultBrowser(); };
     closeButton.onClick = [this] { setVisible (false); };
