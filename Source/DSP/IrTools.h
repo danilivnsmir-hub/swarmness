@@ -11,6 +11,9 @@
  */
 namespace irtools
 {
+    /** A WAV header can claim anything; the lengths in seconds are taken from its rate. */
+    inline bool plausibleRate (double sampleRate) noexcept { return sampleRate >= 4000.0 && sampleRate <= 768000.0; }
+
     /** Cleans `ir` in place. Returns an error for a file that holds no usable response. */
     inline juce::String sanitise (juce::AudioBuffer<float>& ir, double sampleRate)
     {

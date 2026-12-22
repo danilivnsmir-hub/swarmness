@@ -196,7 +196,8 @@ bool Tone3000::receiveCallback (juce::StringPairArray& params)
         // the request line and headers (small)
         juce::MemoryBlock data;
         char buf[2048];
-        for (int tries = 0; tries < 50 && data.getSize() < 16384; ++tries)
+        // (a browser may open a connection and send nothing: a second is plenty, and closing the plug-in does not wait)
+        for (int tries = 0; tries < 10 && data.getSize() < 16384 && ! threadShouldExit(); ++tries)
         {
             if (client->waitUntilReady (true, 100) <= 0)
                 continue;
@@ -212,6 +213,11 @@ bool Tone3000::receiveCallback (juce::StringPairArray& params)
             respond (*client, 404, "Not here", "");
             continue;
         }
+        if (params["state"].isNotEmpty() && params["state"] != state)
+        {
+            respond (*client, 200, "TONE3000", "This answer is from an earlier request - pick the tone in the newest tab.");
+            continue;   // (the one we wait for may still come)
+        }
         const bool ok = params["code"].isNotEmpty() && params["state"] == state;
         respond (*client, 200, ok ? "Got it" : "TONE3000",
                  ok ? "Loading your tone into Swarmness - you can close this tab." : "Nothing selected. You can close this tab.");
@@ -219,6 +225,31 @@ bool Tone3000::receiveCallback (juce::StringPairArray& params)
     }
     return false;
 }
+
+bool Tone3000::looksComplete (const void* data, size_t size, const juce::File& dest)
+{
+    if (size < 16)
+        return false;
+    if (dest.hasFileExtension ("nam"))
+        return juce::JSON::parse (juce::String::fromUTF8 (static_cast<const char*> (data), (int) size)).hasProperty ("architecture");
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    const std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (std::make_unique<juce::MemoryInputStream> (data, size, false)));
+    return reader != nullptr && reader->lengthInSamples > 0;
+}
+
+juce::String Tone3000::uniqueName (const juce::String& name, const juce::String& id, juce::StringArray& used)
+{
+    auto unique = name;
+    if (used.contains (unique, true))
+        unique << " (" << safeName (id) << ")";
+    for (int k = 2; used.contains (unique, true); ++k)
+        unique = name + " (" + juce::String (k) + ")";
+    used.add (unique);
+    return unique;
+}
+
+void Tone3000::reportProblem (const juce::String& what) { setStatus ("TONE3000: " + what); }
 
 juce::var Tone3000::apiGet (const juce::String& path, const juce::String& token, int& httpStatus)
 {
@@ -249,8 +280,9 @@ bool Tone3000::downloadTo (const juce::String& url, const juce::String& token, c
         if (n <= 0) break;
         data.write (chunk, (size_t) n);
     }
-    if (threadShouldExit() || data.getDataSize() < 16)
-        return false;
+    const auto expected = stream->getTotalLength();
+    if (threadShouldExit() || (expected > 0 && (juce::int64) data.getDataSize() != expected) || ! looksComplete (data.getData(), data.getDataSize(), dest))
+        return false;   // cut short, or an error page: a good file already there stays
     dest.getParentDirectory().createDirectory();
     return dest.replaceWithData (data.getData(), data.getDataSize());
 }
@@ -341,7 +373,8 @@ void Tone3000::run()
         return;
     }
 
-    const auto folder = downloadFolder().getChildFile (safeName (title) + " (" + toneId + ")");
+    const auto folder = downloadFolder().getChildFile (safeName (title) + " (" + safeName (toneId) + ")");
+    juce::StringArray used;
     Download result;
     result.target = isIr ? Target::cab : (target == Target::pedal ? Target::pedal : Target::amp);
     result.toneTitle = title;
@@ -354,6 +387,7 @@ void Tone3000::run()
         auto name = safeName (m["name"].toString().isNotEmpty() ? m["name"].toString() : "model " + juce::String (n));
         if (m["architecture_version"].toString() == "2" && ! name.containsIgnoreCase ("A2"))
             name << " A2";
+        name = uniqueName (name, m["id"].toString(), used);
         const auto dest = folder.getChildFile (name + (isIr ? ".wav" : ".nam"));
         if (downloadTo (m["model_url"].toString(), token, dest))
             result.files.add (dest);

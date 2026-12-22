@@ -45,6 +45,22 @@ struct NamModel::Impl
     int maxBlock = 0;
 };
 
+/** An LSTM's weights are read without a check of how many there are (the other architectures compare them). */
+static std::string lstmProblem (const nlohmann::json& j)
+{
+    if (j.value ("architecture", std::string()) != "LSTM")
+        return {};
+    const auto& c = j.at ("config");
+    const auto in = c.at ("input_size").get<long long>(), hidden = c.at ("hidden_size").get<long long>(), layers = c.at ("num_layers").get<long long>();
+    const auto out = c.value ("out_channels", 1LL);
+    if (in < 1 || in > 1024 || hidden < 1 || hidden > 4096 || layers < 1 || layers > 64 || out < 1 || out > 16)
+        return "the capture's size is out of range";
+    long long needed = out * (hidden + 1);
+    for (long long k = 0; k < layers; ++k)   // the gates' matrix and bias, the start state (hidden + cell)
+        needed += 4 * hidden * ((k == 0 ? in : hidden) + hidden + 1) + 2 * hidden;
+    return (long long) j.at ("weights").size() == needed ? std::string() : "the capture is damaged (its weights do not match its size)";
+}
+
 NamModel::NamModel() : impl (std::make_unique<Impl>()) {}
 NamModel::~NamModel() = default;
 
@@ -58,6 +74,11 @@ std::unique_ptr<NamModel> NamModel::load (const std::string& jsonText, std::stri
     try
     {
         const auto j = nlohmann::json::parse (jsonText);
+        if (const auto problem = lstmProblem (j); ! problem.empty())
+        {
+            error = problem;
+            return nullptr;
+        }
         nam::DspLoadOptions options;
         options.prewarm = false;   // reset() prewarms at the real block size
         auto dsp = nam::get_dsp (j, options);
@@ -76,7 +97,12 @@ std::unique_ptr<NamModel> NamModel::load (const std::string& jsonText, std::stri
         if (m->architecture == "SlimmableContainer")
             m->architecture = "A2";
         const double sr = dsp->GetExpectedSampleRate();
-        m->impl->sampleRate = sr > 0.0 ? sr : 48000.0;
+        if (sr > 0.0 && ! (sr >= 8000.0 && sr <= 192000.0))
+        {
+            error = "the capture's sample rate is out of range";
+            return nullptr;
+        }
+        m->impl->sampleRate = sr > 0.0 ? sr : 48000.0;   // (none given: 48 kHz)
         m->impl->dsp = std::move (dsp);
         return m;
     }

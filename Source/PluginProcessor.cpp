@@ -2,6 +2,7 @@
 #include "Version.h"
 #include "PluginEditor.h"
 #include "DSP/IrTools.h"
+#include "Preset/FileRefs.h"
 
 namespace
 {
@@ -167,31 +168,23 @@ SwarmnessAudioProcessor::SwarmnessAudioProcessor()
     presetManager = std::make_unique<PresetManager> (apvts);
     presetManager->onSaveExtras = [this] (juce::DynamicObject& json)
     {
-        std::vector<std::pair<juce::String, juce::File>> files { { "reverbIR", getReverbIRFile() } };
-        for (int k = 0; k < numNamSlots; ++k) files.push_back ({ namKey (k), getNamModelFile (k) });
-        for (int k = 0; k < 4; ++k)           files.push_back ({ cabIrKey (k), getCabIRFile (k) });
-        for (const auto& [key, file] : files)
-            if (const auto ref = fileReference (key, file); ref.isNotEmpty())
-                json.setProperty (key, ref);
+        for (const auto& key : fileKeys())
+            if (const auto ref = fileReference (key); ref.isNotEmpty())
+                json.setProperty (key, FileRefs::portable (ref));
     };
     presetManager->onLoadExtras = [this] (const juce::var& json)
     {
-        // A preset that used an impulse response brings it back (if the file is still there).
-        const auto path = json["reverbIR"].toString();
-        if (path.isNotEmpty() && juce::File::isAbsolutePath (path) && juce::File (path).existsAsFile())
-            loadReverbIR (juce::File (path));
-        // the AMP capture and the CAB IR too (a preset without them keeps what is loaded)
-        auto existing = [&json] (const char* key) { const auto f = json[key].toString(); return f.isNotEmpty() && juce::File::isAbsolutePath (f) && juce::File (f).existsAsFile() ? juce::File (f) : juce::File(); };
-        for (int k = 0; k < numNamSlots; ++k)
-            if (const auto f = existing (namKey (k)); f != juce::File())
-                loadNamModel (f, k);
-        for (int k = 0; k < 4; ++k)
-            if (const auto f = existing (cabIrKey (k)); f != juce::File())
-                loadCabIR (f, k);
+        // A preset brings its captures and IRs back; one that is not on this computer is shown as missing (and the
+        // preset keeps referring to it) rather than playing whatever was loaded before. A preset without them keeps
+        // what is loaded.
+        for (const auto& key : fileKeys())
+            if (const auto path = json[juce::Identifier (key)].toString(); path.isNotEmpty())
+                restoreFileReference (key, path);
     };
     tone3000.onDownloaded = [this] (const Tone3000::Download& d)
     {
         const UndoHistory::Transaction step (undo.get(), "TONE3000 " + d.toneTitle);
+        juce::String problem;
         // loading a tone means you want to hear it
         auto select = [this] (const char* id, int index)
         {
@@ -204,9 +197,9 @@ SwarmnessAudioProcessor::SwarmnessAudioProcessor()
         };
         for (const auto& f : d.files)
         {
-            const bool ok = d.target == Tone3000::Target::cab ? loadCabIR (f, tone3000CabSlot).isEmpty()
-                                                              : loadNamModel (f, d.target == Tone3000::Target::pedal ? (int) namPedal : tone3000AmpSlot).isEmpty();
-            if (ok)
+            problem = d.target == Tone3000::Target::cab ? loadCabIR (f, tone3000CabSlot)
+                                                        : loadNamModel (f, d.target == Tone3000::Target::pedal ? (int) namPedal : tone3000AmpSlot);
+            if (problem.isEmpty())
             {
                 if (d.target == Tone3000::Target::amp)
                     select (ParamIDs::ampIdsFor (tone3000AmpSlot == namAmpB ? 1 : 0).channel, AmpBlock::nam);
@@ -220,6 +213,8 @@ SwarmnessAudioProcessor::SwarmnessAudioProcessor()
                 break;
             }
         }
+        if (problem.isNotEmpty())
+            tone3000.reportProblem (problem);
     };
     // undo / redo: the sound as a snapshot (the parameters, the captures and IRs, the scenes, the preset's name)
     UndoHistory::Host undoHost;
@@ -228,9 +223,8 @@ SwarmnessAudioProcessor::SwarmnessAudioProcessor()
         UndoHistory::Snapshot s;
         for (auto* param : getParameters())
             s.values.push_back (param->getValue());
-        s.files.add (getReverbIRFile().getFullPathName());
-        for (int k = 0; k < numNamSlots; ++k) s.files.add (getNamModelFile (k).getFullPathName());
-        for (int k = 0; k < 4; ++k)           s.files.add (getCabIRFile (k).getFullPathName());
+        for (const auto& key : fileKeys())
+            s.files.add (fileReference (key));   // (a missing file too: undo keeps the reference to it)
         s.scenes = juce::JSON::toString (presetManager->scenesToVar(), true);
         s.sceneNames = juce::JSON::toString (presetManager->sceneNamesToVar(), true);
         s.presetName = presetManager->getCurrentPresetName();
@@ -256,21 +250,10 @@ SwarmnessAudioProcessor::SwarmnessAudioProcessor()
             }
         if (files)
         {
-            auto put = [&to] (int index) { return index < to.files.size() ? juce::File (to.files[index]) : juce::File(); };
-            if (put (0) != getReverbIRFile())
-            {
-                if (put (0).existsAsFile()) loadReverbIR (put (0)); else clearReverbIR();
-            }
-            for (int k = 0; k < numNamSlots; ++k)
-                if (put (1 + k) != getNamModelFile (k))
-                {
-                    if (put (1 + k).existsAsFile()) loadNamModel (put (1 + k), k); else clearNamModel (k);
-                }
-            for (int k = 0; k < 4; ++k)
-                if (put (1 + numNamSlots + k) != getCabIRFile (k))
-                {
-                    if (put (1 + numNamSlots + k).existsAsFile()) loadCabIR (put (1 + numNamSlots + k), k); else clearCabIR (k);
-                }
+            const auto& keys = fileKeys();
+            for (int k = 0; k < keys.size(); ++k)
+                if (to.files[k] != fileReference (keys[k]))
+                    restoreFileReference (keys[k], to.files[k]);
         }
         if (to.sceneNames != juce::JSON::toString (presetManager->sceneNamesToVar(), true))
             presetManager->sceneNamesFromVar (juce::JSON::parse (to.sceneNames));
@@ -392,7 +375,11 @@ void SwarmnessAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBl
     for (auto& m : meters.output) m = 0.0f;
 }
 
-void SwarmnessAudioProcessor::releaseResources()
+void SwarmnessAudioProcessor::releaseResources() { reset(); }
+
+/** The host stopped or starts over (a bounce, a jump): nothing of what played before rings on. The LOOP stays - it is a
+    recording, not a tail. No allocation: hosts call this on the audio thread too. */
+void SwarmnessAudioProcessor::reset()
 {
     fuzzStage.reset();
     shift.reset();
@@ -408,8 +395,15 @@ void SwarmnessAudioProcessor::releaseResources()
     cab.reset();
     cabB.reset();
     wasp.reset();
+    flow.reset();
+    outputHold.reset();
+    for (auto& split : pathAlign)
+        for (auto& d : split)
+            d.reset();
     dryDelay.reset();
     inputGate.reset();
+    std::fill (doubleLine.begin(), doubleLine.end(), 0.0f);
+    limiterGain = 1.0f;
 }
 
 //==============================================================================
@@ -458,6 +452,7 @@ void SwarmnessAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     {
         for (int start = 0; start < numSamples; start += maxBlockSize)
         {
+            const juce::ScopedValueSetter<int> offset (chunkStart, start, 0);
             const int n = juce::jmin (maxBlockSize, numSamples - start);
             juce::AudioBuffer<float> sub (buffer.getArrayOfWritePointers(), buffer.getNumChannels(), start, n);
             juce::MidiBuffer dummy;
@@ -489,11 +484,12 @@ void SwarmnessAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
             transport.bpm = juce::jlimit (20.0, 400.0, pos->getBpm().orFallback (120.0));
             if (pos->getIsPlaying())
                 if (auto q = pos->getPpqPosition())
-                    transport.ppq = *q;
+                    transport.ppq = *q + (double) chunkStart / currentSampleRate * transport.bpm / 60.0;
         }
 
     // ---- INPUT gain (how hard everything after it is hit). A NaN / Inf from the host never gets in:
-    // once inside a feedback loop (CRYPT, the HIVE trails, the AMP) it would silence the plug-in.
+    // once inside a feedback loop (CRYPT, the HIVE trails, the AMP) it would silence the plug-in. Nor does a sample
+    // 80 dB over full scale: squared in an envelope it ends up as one.
     inputGainSmoothed.setTargetValue (juce::Decibels::decibelsToGain (p.input->load()));
     if (int left = learnSamplesLeft.load(); left > 0)
     {
@@ -516,7 +512,7 @@ void SwarmnessAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
         const float g = inputGainSmoothed.getNextValue();
         inputGainTrack[(size_t) i] = g;
         for (int ch = 0; ch < numChannels; ++ch)
-            audio[ch][i] = std::isfinite (audio[ch][i]) ? audio[ch][i] * g : 0.0f;
+            audio[ch][i] = std::abs (audio[ch][i]) < 1.0e4f ? audio[ch][i] * g : 0.0f;   // (false for a NaN too)
     }
 
     // ---- GATE: one gate for the whole chain, keyed from the guitar right here (1 ms lookahead, always delayed)
@@ -712,10 +708,7 @@ void SwarmnessAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
         const bool fz = ctx.outFreezeForce > 0 || (ctx.outFreezeForce == 0 && on (p.outFreeze));
         const bool st = ctx.outStopForce > 0 || (ctx.outStopForce == 0 && on (p.outStop));
         outputHold.setParams (fz, st, p.outStopTime->load(), p.outStopRise->load(), p.outFreezeRelease->load());
-        if (! outputHold.isIdle())
-            outputHold.process (audio, numChannels, numSamples);
-        else
-            outputHold.process (audio, numChannels, numSamples);   // keeps the buffer primed (cheap)
+        outputHold.process (audio, numChannels, numSamples);   // (idle, it keeps its memory primed: cheap)
     }
 
     // Safety: never let a NaN/Inf escape, and keep self-oscillation from blowing up speakers.
@@ -1330,6 +1323,9 @@ juce::String SwarmnessAudioProcessor::loadReverbIR (const juce::File& file)
     if (reader == nullptr)
         return "Can't read \"" + file.getFileName() + "\" (WAV / AIFF / FLAC / OGG)";
 
+    if (! irtools::plausibleRate (reader->sampleRate))
+        return "\"" + file.getFileName() + "\": the file is damaged";
+
     // Up to 12 s (long enough for any hall or cathedral); stereo IRs keep their width.
     const auto maxLength = (juce::int64) (reader->sampleRate * 12.0);
     const int length = (int) juce::jmin (reader->lengthInSamples, maxLength);
@@ -1482,6 +1478,8 @@ juce::String SwarmnessAudioProcessor::loadCabIR (const juce::File& file, int slo
     std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
     if (reader == nullptr)
         return "Can't read \"" + file.getFileName() + "\" (WAV / AIFF / FLAC / OGG)";
+    if (! irtools::plausibleRate (reader->sampleRate))
+        return "\"" + file.getFileName() + "\": the file is damaged";
     // cabinet IRs are short: up to 1 s (a longer file is a room - the rest is cut off)
     const int length = (int) juce::jmin (reader->lengthInSamples, (juce::int64) (reader->sampleRate * 1.0));
     if (length < 16 || reader->sampleRate <= 0.0)
@@ -1539,9 +1537,8 @@ void SwarmnessAudioProcessor::restoreFileReference (const juce::String& key, con
         for (int k = 0; k < numNamSlots; ++k)
             if (key == namKey (k)) slot = k;
     juce::String error = "not found";
-    if (path.isNotEmpty() && juce::File::isAbsolutePath (path) && juce::File (path).existsAsFile())
+    if (const auto file = FileRefs::locate (path); file.existsAsFile())
     {
-        const juce::File file (path);
         error = key == "reverbIR" ? loadReverbIR (file) : cabSlot ? loadCabIR (file, slot) : loadNamModel (file, slot);
         if (error.isEmpty())
             return;
@@ -1555,17 +1552,32 @@ void SwarmnessAudioProcessor::restoreFileReference (const juce::String& key, con
     // keep the reference and say so where the file's name would be
     const juce::ScopedLock sl (irInfoLock);
     missingFiles[key] = path;
-    const auto note = (error == "not found" ? "Missing: " : "Can't load: ") + juce::File (path).getFileName();
+    const auto note = (error == "not found" ? "Missing: " : "Can't load: ") + FileRefs::fileNameOf (path);
     if (key == "reverbIR") reverbIRDescription = note;
     else if (cabSlot)      cabIRDescription[(size_t) slot] = note;
     else                   namDescription[(size_t) slot] = note;
 }
 
-juce::String SwarmnessAudioProcessor::fileReference (const juce::String& key, const juce::File& loaded) const
+const juce::StringArray& SwarmnessAudioProcessor::fileKeys()
 {
+    static const juce::StringArray keys = []
+    {
+        juce::StringArray k { "reverbIR" };
+        for (int s = 0; s < numNamSlots; ++s) k.add (namKey (s));
+        for (int s = 0; s < 4; ++s)           k.add (cabIrKey (s));
+        return k;
+    }();
+    return keys;
+}
+
+juce::String SwarmnessAudioProcessor::fileReference (const juce::String& key) const
+{
+    const juce::ScopedLock sl (irInfoLock);
+    const int index = fileKeys().indexOf (key);   // reverbIR, the NAM slots, the CAB IRs
+    const auto& loaded = index <= 0 ? reverbIRFile : index <= numNamSlots ? namFile[(size_t) (index - 1)]
+                                                                          : cabIRFile[(size_t) (index - 1 - numNamSlots)];
     if (loaded != juce::File())
         return loaded.getFullPathName();
-    const juce::ScopedLock sl (irInfoLock);
     const auto it = missingFiles.find (key);
     return it != missingFiles.end() ? it->second : juce::String();
 }
@@ -1652,13 +1664,9 @@ void SwarmnessAudioProcessor::copyRig (int from, int to)
         copy (s, d);
     // the files: the capture and both IRs (or none, as the source has)
     const int namFrom = from == 1 ? namAmpB : namAmpA, namTo = to == 1 ? namAmpB : namAmpA;
-    if (const auto f = getNamModelFile (namFrom); f.existsAsFile()) loadNamModel (f, namTo);
-    else                                                           clearNamModel (namTo);
+    restoreFileReference (namKey (namTo), fileReference (namKey (namFrom)));
     for (int k = 0; k < 2; ++k)
-    {
-        if (const auto f = getCabIRFile (from * 2 + k); f.existsAsFile()) loadCabIR (f, to * 2 + k);
-        else                                                             clearCabIR (to * 2 + k);
-    }
+        restoreFileReference (cabIrKey (to * 2 + k), fileReference (cabIrKey (from * 2 + k)));
 }
 
 void SwarmnessAudioProcessor::stepCabIR (int direction, int slot)
@@ -1957,11 +1965,8 @@ void SwarmnessAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("uiCompact", uiCompact.load(), nullptr);
     state.setProperty ("uiValues", uiValues.load(), nullptr);
     state.setProperty ("uiInput", inputSource.load(), nullptr);
-    state.setProperty ("reverbIR", fileReference ("reverbIR", getReverbIRFile()), nullptr);
-    for (int k = 0; k < numNamSlots; ++k)
-        state.setProperty (namKey (k), fileReference (namKey (k), getNamModelFile (k)), nullptr);
-    for (int k = 0; k < 4; ++k)
-        state.setProperty (cabIrKey (k), fileReference (cabIrKey (k), getCabIRFile (k)), nullptr);
+    for (const auto& key : fileKeys())
+        state.setProperty (juce::Identifier (key), fileReference (key), nullptr);
     state.setProperty ("tunerA4", tunerTap.a4.load(), nullptr);
     juce::StringArray bindings;
     for (const auto& b : midiBindings)
@@ -2034,6 +2039,11 @@ void SwarmnessAudioProcessor::setStateInformation (const void* data, int sizeInB
             for (int t = 0; t < 4; ++t)
                 tree.removeProperty ("midi" + juce::String (t), nullptr);
 
+            // a damaged session: a parameter that is not a number comes back at its default
+            for (int i = tree.getNumChildren(); --i >= 0;)
+                if (tree.getChild (i).hasType ("PARAM") && ! std::isfinite ((float) tree.getChild (i).getProperty ("value", 0.0f)))
+                    tree.removeChild (i, nullptr);
+
             // Sessions from older betas: STING + HIVE became one HIVE block (DIVE, separate RAW / DETUNE).
             std::map<juce::String, float> legacyValues;
             for (const auto& child : tree)
@@ -2068,11 +2078,8 @@ void SwarmnessAudioProcessor::setStateInformation (const void* data, int sizeInB
                     if (auto* param = apvts.getParameter (paramId))
                         param->setValueNotifyingHost (param->convertTo0to1 (value));
 
-            restoreFileReference ("reverbIR", tree.getProperty ("reverbIR").toString());
-            for (int k = 0; k < numNamSlots; ++k)
-                restoreFileReference (namKey (k), tree.getProperty (namKey (k)).toString());
-            for (int k = 0; k < 4; ++k)
-                restoreFileReference (cabIrKey (k), tree.getProperty (cabIrKey (k)).toString());
+            for (const auto& key : fileKeys())
+                restoreFileReference (key, tree.getProperty (juce::Identifier (key)).toString());
             tunerTap.a4.store (juce::jlimit (430.0f, 450.0f, (float) (double) tree.getProperty ("tunerA4", 440.0)));
 
             presetManager->scenesFromVar (juce::JSON::parse (scenesJson),

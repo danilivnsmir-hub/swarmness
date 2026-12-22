@@ -38,6 +38,7 @@ public:
     //==============================================================================
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
+    void reset() override;
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using AudioProcessor::processBlock;
@@ -484,7 +485,9 @@ private:
     // kept, so the next save still refers to them. Keys: reverbIR, namModel, pedalNam, cabIR, cabIR2 (irInfoLock).
     std::map<juce::String, juce::String> missingFiles;
     void restoreFileReference (const juce::String& key, const juce::String& path);
-    juce::String fileReference (const juce::String& key, const juce::File& loaded) const;
+    /** The path a session / preset / undo step refers to: the loaded file, or the missing one it keeps. */
+    juce::String fileReference (const juce::String& key) const;
+    static const juce::StringArray& fileKeys();   // reverbIR, the NAM slots, the CAB IRs - in this order
     juce::int64 cabModelKey = -1;   // type / mic / distance (and the second mic) the modelled cabinet IR was built for
     double cabModelRate = 0.0;
     juce::int64 cabModelKeyB = -1;
@@ -500,6 +503,7 @@ private:
 
     double currentSampleRate = 44100.0;
     int maxBlockSize = 512;
+    int chunkStart = 0;   // a block over maxBlockSize is played in chunks: where this one starts (for the song position)
 
     Meters meters;
     std::atomic<float> uiScale { 1.0f };

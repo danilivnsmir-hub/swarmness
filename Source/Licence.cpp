@@ -109,25 +109,27 @@ void Licence::compute()
     state = (developerBuild || activated) ? State::activated : (daysLeft > 0 ? State::trial : State::expired);
 }
 
-void Licence::activate (const juce::String& key, std::function<void()> onDone)
+bool Licence::activate (const juce::String& key, std::function<void()> onDone)
 {
     if (isThreadRunning() || key.trim().isEmpty())
-        return;
+        return false;
     job = Job::activate;
     jobKey = key.trim();
     jobDone = std::move (onDone);
     busy = true;
     startThread (juce::Thread::Priority::low);
+    return true;
 }
 
-void Licence::deactivate (std::function<void()> onDone)
+bool Licence::deactivate (std::function<void()> onDone)
 {
     if (isThreadRunning())
-        return;
+        return false;
     job = Job::deactivate;
     jobDone = std::move (onDone);
     busy = true;
     startThread (juce::Thread::Priority::low);
+    return true;
 }
 
 void Licence::validateIfDue()
@@ -248,7 +250,7 @@ void Licence::run()
             const juce::ScopedLock sl (lock);
             if (valid)
                 settings->setValue ("lastValidated", isoNow (now));
-            else
+            else if (json.hasProperty ("valid"))   // the store's own answer, not an error page on the way
             {
                 for (auto k : { "key", "instance", "activatedAt", "lastValidated", "token" })
                     settings->removeValue (k);

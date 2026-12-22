@@ -60,6 +60,9 @@ public:
     /** Called on the message thread when a tone has been downloaded. */
     std::function<void (const Download&)> onDownloaded;
 
+    /** The status line for files that arrived but could not be used (message thread). */
+    void reportProblem (const juce::String& what);
+
     /** Folder the captures of a tone are saved to. */
     static juce::File downloadFolder();
 
@@ -67,6 +70,10 @@ public:
     static juce::String base64Url (const void* data, size_t size);
     static juce::String codeChallengeFor (const juce::String& verifier);
     static juce::StringPairArray parseQuery (const juce::String& requestLine);
+    /** A whole capture / IR (by its content), not a cut-off download or an error page. */
+    static bool looksComplete (const void* data, size_t size, const juce::File& dest);
+    /** Two models of a tone can share a name: the second gets its id, so neither overwrites the other. */
+    static juce::String uniqueName (const juce::String& name, const juce::String& id, juce::StringArray& used);
 
 private:
     void run() override;

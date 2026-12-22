@@ -42,7 +42,10 @@ public:
     void loadNextPreset (bool userBank);
     void loadPreviousPreset (bool userBank);
 
+    /** Saves (over a preset of that name). False when nothing was written: a factory preset's name, or the disk refused. */
     bool saveUserPreset (const juce::String& name);
+    /** The name a preset is really saved under (characters a file cannot have go, 64 at most). */
+    static juce::String sanitiseName (const juce::String& name);
     bool deleteUserPreset (const juce::String& name);
 
     bool importPreset (const juce::File& file);
@@ -88,6 +91,8 @@ public:
     static void setPresetsDirectoryForTesting (const juce::File&);
     /** Moves presets of the first Swarmness versions (unreadable) out of the user bank; returns how many. */
     static int moveUnsupportedPresets (const juce::File& dir);
+    /** User presets with a factory preset's name become "Name (user)". */
+    void renameShadowedPresets();
 
     using ValueMap = std::map<juce::String, float>;
 

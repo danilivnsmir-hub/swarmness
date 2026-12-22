@@ -50,8 +50,9 @@ public:
     bool isBusy() const noexcept { return busy.load(); }
 
     /** Activates a key (background); onDone is called on the message thread. */
-    void activate (const juce::String& key, std::function<void()> onDone = nullptr);
-    void deactivate (std::function<void()> onDone = nullptr);
+    /** False when nothing was started (no key, or a request is still running): onDone will not come. */
+    bool activate (const juce::String& key, std::function<void()> onDone = nullptr);
+    bool deactivate (std::function<void()> onDone = nullptr);
     /** Re-validates the stored licence when it is due (called on startup / editor open). */
     void validateIfDue();
 

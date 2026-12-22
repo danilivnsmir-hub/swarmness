@@ -15,10 +15,12 @@ namespace
         return ! isPerformanceParameter (id) && id != ParamIDs::switchMode;
     }
 
-    juce::String sanitiseName (const juce::String& name)
-    {
-        return juce::File::createLegalFileName (name.trim()).substring (0, 64);
-    }
+    constexpr int kMaxName = 64;
+}
+
+juce::String PresetManager::sanitiseName (const juce::String& name)
+{
+    return juce::File::createLegalFileName (name.trim()).substring (0, kMaxName).trim();
 }
 
 PresetManager::PresetManager (juce::AudioProcessorValueTreeState& state)
@@ -26,6 +28,7 @@ PresetManager::PresetManager (juce::AudioProcessorValueTreeState& state)
 {
     initialiseFactoryPresets();
     moveUnsupportedPresets (getPresetsDirectory());
+    renameShadowedPresets();
     takeSnapshot();
 }
 
@@ -37,14 +40,23 @@ int PresetManager::moveUnsupportedPresets (const juce::File& dir)
     for (const auto& f : dir.findChildFiles (juce::File::findFiles, false, "*" + extension))
     {
         const auto json = juce::JSON::parse (f);
-        if (json["plugin"].toString() == "Swarmness")
-            continue;
+        if (! json.isObject() || json["plugin"].toString() == "Swarmness")
+            continue;   // (not an object: a file that cannot be read right now - locked, still in the cloud - stays)
         const auto oldDir = dir.getChildFile ("Old presets (unsupported)");
         oldDir.createDirectory();
         if (f.moveFileTo (oldDir.getNonexistentChildFile (f.getFileNameWithoutExtension(), extension, false)))
             ++moved;
     }
     return moved;
+}
+
+void PresetManager::renameShadowedPresets()
+{
+    // an update can bring a factory preset with the name of a user's own: the factory one would always win
+    const auto dir = getPresetsDirectory();
+    for (const auto& f : dir.findChildFiles (juce::File::findFiles, false, "*" + extension))
+        if (const auto name = f.getFileNameWithoutExtension(); isFactoryPreset (name))
+            f.moveFileTo (dir.getNonexistentChildFile (name + " (user)", extension, false));
 }
 
 //==============================================================================
@@ -733,7 +745,7 @@ void PresetManager::applyValues (const ValueMap& values, bool resetOthersToDefau
         else if (resetOthersToDefault)
             normalised = ranged->getDefaultValue();
 
-        if (normalised >= 0.0f)
+        if (normalised >= 0.0f)   // (false for a NaN in a damaged file)
         {
             ranged->beginChangeGesture();
             ranged->setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, normalised));
@@ -809,6 +821,7 @@ bool PresetManager::pasteBlock (int block, const juce::String& text)
     migrateLegacyValues (values);
     for (auto it = values.begin(); it != values.end();)
         it = allowed.contains (it->first) ? std::next (it) : values.erase (it);
+    const UndoHistory::Transaction step (undo, juce::String ("PASTE ") + Chain::names[block]);
     applyValues (values, false);
     return ! values.empty();
 }
@@ -837,6 +850,7 @@ juce::StringArray PresetManager::blockPresetSources (int block) const
 
 bool PresetManager::applyBlockFromPreset (int block, const juce::String& presetName)
 {
+    const UndoHistory::Transaction step (undo, juce::String (Chain::names[juce::jlimit (0, Chain::numBlocks - 1, block)]) + " FROM " + presetName);
     for (const auto& fp : factoryPresets)
         if (fp.name == presetName)
         {
@@ -1212,12 +1226,13 @@ bool PresetManager::importPreset (const juce::File& file)
     if (name.isEmpty())
         name = file.getFileNameWithoutExtension();
     name = sanitiseName (name);
-    if (isFactoryPreset (name))
-        name << " (imported)";
-    // never over an existing user preset: "Name (2)", "Name (3)"...
+    // never over an existing user preset: "Name (2)", "Name (3)"... (a long name makes room for the suffix)
     const auto base = name;
-    for (int k = 2; isUserPreset (name); ++k)
-        name = base + " (" + juce::String (k) + ")";
+    auto with = [&base] (const juce::String& suffix) { return base.substring (0, kMaxName - suffix.length()).trimEnd() + suffix; };
+    if (isFactoryPreset (name))
+        name = with (" (imported)");
+    for (int k = 2; isUserPreset (name) || isFactoryPreset (name); ++k)
+        name = with (" (" + juce::String (k) + ")");
 
     applyValues (values, true);
     loadScenesFromJson (json);
@@ -1277,7 +1292,8 @@ void PresetManager::loadScenesFromJson (const juce::var& json)
             {
                 ValueMap values;
                 for (const auto& prop : obj->getProperties())
-                    values[prop.name.toString()] = (float) (double) prop.value;
+                    if (const float v = (float) (double) prop.value; std::isfinite (v))
+                        values[prop.name.toString()] = v;
                 if (values.empty())
                     continue;
                 migrateLegacyValues (values);
