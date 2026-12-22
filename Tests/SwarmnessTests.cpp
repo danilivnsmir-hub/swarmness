@@ -14,6 +14,9 @@
 #include "GUI/AmpFaceplate.h"
 #include "GUI/GraphGeometry.h"
 #include "GUI/MascotBrain.h"
+#ifndef SWARMNESS_TESTS_BEFORE_REVIEW
+ #include "Preset/FileRefs.h"
+#endif
 
 #include <chrono>
 #include <thread>
@@ -35,6 +38,19 @@ constexpr double kPerfSlack = 1.0;
 namespace
 {
     int failures = 0;
+
+    /** This run's own temporary folder (several runs side by side must not share presets); gone when it ends. */
+    juce::File testFolder()
+    {
+        struct Folder
+        {
+            juce::File dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("swarmness-tests-" + juce::Uuid().toString(), "", false);
+            Folder()  { dir.createDirectory(); }
+            ~Folder() { dir.deleteRecursively(); }
+        };
+        static const Folder folder;
+        return folder.dir;
+    }
 
     bool check (bool condition, const juce::String& what)
     {
@@ -210,10 +226,9 @@ namespace
         return out;
     }
 
-    void testPresetsStable()
+    void presetsStableAt (double sr)
     {
         std::printf ("\nFactory presets (with footswitches played): stability at several sample rates / block sizes\n");
-        for (double sr : { 44100.0, 48000.0, 96000.0 })
         {
             for (int block : { 64, 333, 1024 })
             {
@@ -236,6 +251,11 @@ namespace
             }
         }
     }
+
+    // (three tests, so that --part can share them out: they are most of the run)
+    void testPresetsStable44()  { presetsStableAt (44100.0); }
+    void testPresetsStable48()  { presetsStableAt (48000.0); }
+    void testPresetsStable96()  { presetsStableAt (96000.0); }
 
     void testBypassNull()
     {
@@ -1324,10 +1344,10 @@ namespace
     void testLicence()
     {
         std::printf ("\nLicence: a 7-day trial, activation with a key, the dry signal after the trial\n");
-        const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("swarmness-licence-test");
+        const auto dir = testFolder().getChildFile ("swarmness-licence-test");
         dir.deleteRecursively();
         dir.createDirectory();
-        const auto previous = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("swarmness-tests-licence");
+        const auto previous = testFolder().getChildFile ("swarmness-tests-licence");
         Licence::setSettingsDirectory (dir);
         const auto t0 = juce::Time::getCurrentTime();
         auto at = [t0] (double days) { return [t0, days] { return t0 + juce::RelativeTime::days (days); }; };
@@ -1713,7 +1733,7 @@ namespace
     void testUnsupportedPresets()
     {
         std::printf ("\nUser bank: Swarmness 1.x presets are moved out\n");
-        auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("swarmness-preset-test");
+        auto dir = testFolder().getChildFile ("swarmness-preset-test");
         dir.deleteRecursively();
         dir.createDirectory();
         dir.getChildFile ("Chainsaw Massacre.swpreset").replaceWithText (R"({"name":"Chainsaw Massacre","author":"User","version":"1.2.5","parameters":{"saturation":1.0}})");
@@ -2421,7 +2441,7 @@ namespace
     void testMissingFiles()
     {
         std::printf ("\nSessions keep references to missing files\n");
-        const auto gone = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("swarmness-gone").getChildFile ("Cab 4x12.wav");
+        const auto gone = testFolder().getChildFile ("swarmness-gone").getChildFile ("Cab 4x12.wav");
         SwarmnessAudioProcessor a;
         juce::MemoryBlock mb;
         a.getStateInformation (mb);
@@ -3542,16 +3562,22 @@ namespace
         }
     }
 
-    void renderPresets (const juce::File& dir)
+    /** Every factory preset to a WAV, each on a new plug-in that has settled on it (part k of n: every n-th preset). */
+    void renderPresets (const juce::File& dir, int k, int n)
     {
         dir.createDirectory();
         const double sr = 48000.0;
         auto input = makeGuitar (sr, (int) sr * 4);
-        SwarmnessAudioProcessor p;
-        for (const auto& name : p.getPresetManager().getFactoryPresetNames())
+        const auto names = SwarmnessAudioProcessor().getPresetManager().getFactoryPresetNames();
+        juce::AudioBuffer<float> silence (2, 512);
+        silence.clear();
+        for (int i = k - 1; i < names.size(); i += n)
         {
+            const auto& name = names[i];
+            SwarmnessAudioProcessor p;
             p.getPresetManager().loadPreset (name);
             setParam (p, ParamIDs::flowSync, 0.0f);
+            render (p, silence, sr, 256);   // (the settings reach the blocks; the next prepare starts on them)
             auto out = renderWithFootswitch (p, input, sr, 256, ParamIDs::oct1, true);
             auto file = dir.getChildFile (juce::File::createLegalFileName (name) + ".wav");
             file.deleteFile();
@@ -8382,6 +8408,138 @@ namespace
         }
     }
 
+    #include "RegressionTests.inc"
+
+    /** Every test: its name, the groups `--only` knows it by, the function. A test that is not listed here is an unused
+        function - a compiler warning - so none can be written and then forgotten. */
+    struct TestCase { const char* name; const char* groups; void (*run)(); };
+    const std::vector<TestCase>& allTests()
+    {
+        static const std::vector<TestCase> tests {
+            { "RegressionDsp", "regressions", testRegressionDsp },
+            { "RegressionState", "regressions", testRegressionState },
+            { "Tuner", "tuner", testTuner },
+            { "Favourites", "favourites", testFavourites },
+            { "PresetsStable44", "stable", testPresetsStable44 },
+            { "PresetsStable48", "stable", testPresetsStable48 },
+            { "PresetsStable96", "stable", testPresetsStable96 },
+            { "BypassNull", "", testBypassNull },
+            { "FootswitchesOverrideBypass", "", testFootswitchesOverrideBypass },
+            { "VenomLink", "", testVenomLink },
+            { "DryAlignment", "", testDryAlignment },
+            { "CleanPathTransparency", "", testCleanPathTransparency },
+            { "NoiseOctaves", "", testNoiseOctaves },
+            { "ShiftQuality", "shiftquality", testShiftQuality },
+            { "ShiftSync", "shiftquality", testShiftSync },
+            { "ShiftGrit", "shiftquality", testShiftGrit },
+            { "UpShiftAliasing", "shiftquality", testUpShiftAliasing },
+            { "FootswitchRelease", "", testFootswitchRelease },
+            { "RiseFall", "", testRiseFall },
+            { "TrailsInterval", "", testTrailsInterval },
+            { "MagicBounded", "magic", testMagicBounded },
+            { "FuzzLevel", "", testFuzzLevel },
+            { "GlareOctave", "", testGlareOctave },
+            { "HiveMix", "", testHiveMix },
+            { "Trails", "", testTrails },
+            { "reportLag", "", reportLag },
+            { "FuzzIdleNoise", "", testFuzzIdleNoise },
+            { "Wings", "wings", testWings },
+            { "Stomps", "stomps", testStomps },
+            { "CrushAndRing", "tricks", testCrushAndRing },
+            { "Stutter", "stutter", testStutter },
+            { "Licence", "licence", testLicence },
+            { "ProgramChange", "program", testProgramChange },
+            { "InputLearn", "learn", testInputLearn },
+            { "BlockCopy", "copy", testBlockCopy },
+            { "OutputLimiter", "limiter", testOutputLimiter },
+            { "OutputHold", "hold", testOutputHold },
+            { "Tails", "tails", testTails },
+            { "DeckAlignment", "deck", testDeckAlignment },
+            { "LogoFits", "deck", testLogoFits },
+            { "BlockPresets", "blockpresets", testBlockPresets },
+            { "PedalOrder", "pedalorder", testPedalOrder },
+            { "StandaloneInput", "standalone", testStandaloneInput },
+            { "Golden", "golden", testGolden },
+            { "FuzzSag", "", testFuzzSag },
+            { "MonoToStereo", "", testMonoToStereo },
+            { "MidiLearn", "", testMidiLearn },
+            { "UnsupportedPresets", "", testUnsupportedPresets },
+            { "Scenes", "scenes", testScenes },
+            { "SceneNames", "scenes", testSceneNames },
+            { "RigParams", "dualrig", testRigParams },
+            { "DualRig", "dualrig", testDualRig },
+            { "RigBar", "rigbar", testRigBar },
+            { "WaspPictures", "waspview", testWaspPictures },
+            { "HelpMode", "help", testHelpMode },
+            { "CompactUi", "compact", testCompactUi },
+            { "ShellUi", "shell", testShellUi },
+            { "Art", "art", testArt },
+            { "Fonts", "fonts", testFonts },
+            { "Ink", "ink", testInk },
+            { "Backdrop", "backdrop", testBackdrop },
+            { "AmpPlates", "ampplates", testAmpPlates },
+            { "Mascot", "mascot", testMascot },
+            { "MascotBrain", "mascot", testMascotBrain },
+            { "HauntGraph", "hauntgraph", testHauntGraph },
+            { "CompGraph", "compgraph", testCompGraph },
+            { "ReviewFixes", "reviewfixes", testReviewFixes },
+            { "GraphsFollowSettings", "graphsettings", testGraphsFollowSettings },
+            { "Undo", "undo", testUndo },
+            { "UndoUi", "undo", testUndoUi },
+            { "AmpChannelKnobs", "ampchannels", testAmpChannelKnobs },
+            { "StepGrid", "stepgrid", testStepGrid },
+            { "EqGraph", "eqgraph", testEqGraph },
+            { "FuzzVoicing", "smokeview", testFuzzVoicing },
+            { "IrLoudness", "stereo", testIrLoudness },
+            { "ModEngine", "swarm", testModEngine },
+            { "WingsEngine", "wingsengine", testWingsEngine },
+            { "Detune", "", testDetune },
+            { "InputSensitivity", "", testInputSensitivity },
+            { "SwarmBounded", "", testSwarmBounded },
+            { "StateRoundTrip", "", testStateRoundTrip },
+            { "PresetDirtyTracking", "", testPresetDirtyTracking },
+            { "PresetBanks", "", testPresetBanks },
+            { "HiveBlock", "hive", testHiveBlock },
+            { "HiveStepNotes", "hive", testHiveStepNotes },
+            { "HiveScale", "hive", testHiveScale },
+            { "HiveScaleMoves", "hive scalemoves", testHiveScaleMoves },
+            { "HiveQueenInterval", "hive queen", testHiveQueenInterval },
+            { "HiveSpiral", "hive spiral", testHiveSpiral },
+            { "HiveSlide", "hive slide", testHiveSlide },
+            { "OutputLooper", "looper", testOutputLooper },
+            { "StartHere", "starthere", testStartHere },
+            { "HiveGrit", "hive", testHiveGrit },
+            { "HiveTrailsTiming", "hive", testHiveTrailsTiming },
+            { "ChainOrder", "chain", testChainOrder },
+            { "ParallelRouting", "parallel", testParallelRouting },
+            { "NonFiniteInput", "", testNonFiniteInput },
+            { "SpliceContinuity", "splices", testSpliceContinuity },
+            { "Honey", "honey", testHoney },
+            { "Gates", "gates", testGates },
+            { "MissingFiles", "", testMissingFiles },
+            { "ParameterOrder", "", testParameterOrder },
+            { "GraphicEq", "comb", testGraphicEq },
+            { "ParametricEq", "carve", testParametricEq },
+            { "CarveBands", "carvebands", testCarveBands },
+            { "Reverb", "reverb", testReverb },
+            { "ReverbTypes", "reverb", testReverbTypes },
+            { "Haunt", "haunt", testHaunt },
+            { "BadImpulseResponses", "reverb", testBadImpulseResponses },
+            { "Amp", "amp", testAmp },
+            { "Cab", "cab", testCab },
+            { "Wasp", "wasp", testWasp },
+            { "Performance", "", testPerformance },
+        };
+        return tests;
+    }
+
+    int runTests (const std::vector<TestCase>& tests)
+    {
+        for (const auto& t : tests)
+            t.run();
+        std::printf ("\n%s (%d failure%s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures, failures == 1 ? "" : "s");
+        return failures == 0 ? 0 : 1;
+    }
 }
 
 int main (int argc, char** argv)
@@ -8389,12 +8547,12 @@ int main (int argc, char** argv)
     std::setvbuf (stdout, nullptr, _IONBF, 0);   // every line out at once (a crash in CI must not swallow what came before it)
     juce::ScopedJuceInitialiser_GUI juceInit;
     // the licence settings of the tests live in a temporary folder (never the user's, never a started trial)
-    const auto licenceDir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("swarmness-tests-licence");
+    const auto licenceDir = testFolder().getChildFile ("swarmness-tests-licence");
     licenceDir.deleteRecursively();
     licenceDir.createDirectory();
     Licence::setSettingsDirectory (licenceDir);
     // ...and so do the user presets, block presets and favourites (the user's own folder is never touched)
-    const auto presetsDir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("swarmness-tests-presets");
+    const auto presetsDir = testFolder().getChildFile ("swarmness-tests-presets");
     presetsDir.deleteRecursively();
     presetsDir.createDirectory();
     PresetManager::setPresetsDirectoryForTesting (presetsDir);
@@ -8993,7 +9151,8 @@ int main (int argc, char** argv)
 
     if (argc >= 3 && juce::String (argv[1]) == "--render")
     {
-        renderPresets (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]));
+        renderPresets (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]),
+                       argc >= 5 ? juce::jmax (1, juce::String (argv[3]).getIntValue()) : 1, argc >= 5 ? juce::jmax (1, juce::String (argv[4]).getIntValue()) : 1);
         return 0;
     }
 
@@ -9178,187 +9337,30 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    // `--only <name or group>`; `--part k n`: every n-th test from the k-th (1..n), to share a run between processes
+    std::vector<TestCase> chosen;
     if (argc >= 3 && juce::String (argv[1]) == "--only")
     {
         const juce::String which (argv[2]);
-        if (which == "chain")   testChainOrder();
-        if (which == "hive")    { testHiveBlock(); testHiveStepNotes(); testHiveScale(); testHiveScaleMoves(); testHiveQueenInterval(); testHiveSpiral(); testHiveSlide(); testHiveGrit(); testHiveTrailsTiming(); }
-        if (which == "magic")   testMagicBounded();
-        if (which == "parallel") testParallelRouting();
-        if (which == "comb")    testGraphicEq();
-        if (which == "carve")   testParametricEq();
-        if (which == "carvebands") testCarveBands();
-        if (which == "reverb")  { testReverb(); testReverbTypes(); testBadImpulseResponses(); }
-        if (which == "haunt")   testHaunt();
-        if (which == "amp")     testAmp();
-        if (which == "cab")     testCab();
-        if (which == "wasp")    testWasp();
-        if (which == "splices") testSpliceContinuity();
-        if (which == "honey")   testHoney();
-        if (which == "wings")   testWings();
-        if (which == "stomps")  testStomps();
-        if (which == "tricks")  testCrushAndRing();
-        if (which == "stutter") testStutter();
-        if (which == "scalemoves") testHiveScaleMoves();
-        if (which == "queen") testHiveQueenInterval();
-        if (which == "spiral") testHiveSpiral();
-        if (which == "slide") testHiveSlide();
-        if (which == "looper") testOutputLooper();
-        if (which == "starthere") testStartHere();
-        if (which == "licence") testLicence();
-        if (which == "program") testProgramChange();
-        if (which == "learn")   testInputLearn();
-        if (which == "copy")    testBlockCopy();
-        if (which == "limiter") testOutputLimiter();
-        if (which == "hold")    testOutputHold();
-        if (which == "tails")   testTails();
-        if (which == "shiftquality") { testShiftQuality(); testShiftSync(); testShiftGrit(); testUpShiftAliasing(); }
-        if (which == "deck")    { testDeckAlignment(); testLogoFits(); }
-        if (which == "blockpresets") testBlockPresets();
-        if (which == "pedalorder") testPedalOrder();
-        if (which == "standalone") testStandaloneInput();
-        if (which == "golden")     testGolden();
-        if (which == "favourites") testFavourites();
-        if (which == "scenes")     { testScenes(); testSceneNames(); }
-        if (which == "stereo")     testIrLoudness();
-        if (which == "dualrig")    { testRigParams(); testDualRig(); }
-        if (which == "rigbar")     testRigBar();
-        if (which == "waspview")   testWaspPictures();
-        if (which == "help")       testHelpMode();
-        if (which == "compact")    testCompactUi();
-        if (which == "shell")      testShellUi();
-        if (which == "art")        testArt();
-        if (which == "fonts")      testFonts();
-        if (which == "ink")        testInk();
-        if (which == "backdrop")   testBackdrop();
-        if (which == "ampplates")  testAmpPlates();
-        if (which == "mascot")     { testMascot(); testMascotBrain(); }
-        if (which == "hauntgraph") testHauntGraph();
-        if (which == "compgraph")  testCompGraph();
-        if (which == "reviewfixes") testReviewFixes();
-        if (which == "graphsettings") testGraphsFollowSettings();
-        if (which == "undo")       { testUndo(); testUndoUi(); }
-        if (which == "ampchannels") testAmpChannelKnobs();
-        if (which == "stepgrid")   testStepGrid();
-        if (which == "eqgraph")    testEqGraph();
-        if (which == "smokeview")  testFuzzVoicing();
-        if (which == "swarm")      testModEngine();
-        if (which == "wingsengine") testWingsEngine();
-        if (which == "gates")   testGates();
-        if (which == "tuner")   testTuner();
-        std::printf ("\n%s (%d failure%s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures, failures == 1 ? "" : "s");
-        return failures == 0 ? 0 : 1;
+        for (const auto& t : allTests())
+            if (which.equalsIgnoreCase (t.name) || juce::StringArray::fromTokens (t.groups, " ", "").contains (which))
+                chosen.push_back (t);
     }
-
+    else if (argc >= 4 && juce::String (argv[1]) == "--part")
+    {
+        const int k = juce::String (argv[2]).getIntValue(), n = juce::String (argv[3]).getIntValue();
+        for (int i = k - 1; k >= 1 && k <= n && i < (int) allTests().size(); i += n)
+            chosen.push_back (allTests()[(size_t) i]);
+    }
+    else if (argc < 2)
+        chosen = allTests();
+    if (chosen.empty())
+    {
+        std::printf ("No such test. Names (groups):\n");
+        for (const auto& t : allTests())
+            std::printf ("  %s (%s)\n", t.name, t.groups);
+        return 2;
+    }
     std::printf ("Swarmness DSP tests\n");
-    testPresetsStable();
-    testBypassNull();
-    testFootswitchesOverrideBypass();
-    testVenomLink();
-    testDryAlignment();
-    testCleanPathTransparency();
-    testNoiseOctaves();
-    testShiftQuality();
-    testShiftSync();
-    testShiftGrit();
-    testUpShiftAliasing();
-    testFootswitchRelease();
-    testRiseFall();
-    testTrailsInterval();
-    testMagicBounded();
-    testFuzzLevel();
-    testGlareOctave();
-    testHiveMix();
-    testTrails();
-    reportLag();
-    testFuzzIdleNoise();
-    testWings();
-    testStomps();
-    testCrushAndRing();
-    testStutter();
-    testLicence();
-    testProgramChange();
-    testInputLearn();
-    testBlockCopy();
-    testOutputLimiter();
-    testOutputHold();
-    testTails();
-    testDeckAlignment();
-    testLogoFits();
-    testBlockPresets();
-    testPedalOrder();
-    testStandaloneInput();
-    testGolden();
-    testFuzzSag();
-    testMonoToStereo();
-    testMidiLearn();
-    testUnsupportedPresets();
-    testScenes();
-    testSceneNames();
-    testRigParams();
-    testDualRig();
-    testRigBar();
-    testWaspPictures();
-    testHelpMode();
-    testCompactUi();
-    testShellUi();
-    testArt();
-    testFonts();
-    testInk();
-    testBackdrop();
-    testAmpPlates();
-    testMascot();
-    testMascotBrain();
-    testHauntGraph();
-    testCompGraph();
-    testReviewFixes();
-    testGraphsFollowSettings();
-    testUndo();
-    testUndoUi();
-    testAmpChannelKnobs();
-    testStepGrid();
-    testEqGraph();
-    testFuzzVoicing();
-    testIrLoudness();
-    testModEngine();
-    testWingsEngine();
-    testDetune();
-    testInputSensitivity();
-    testSwarmBounded();
-    testStateRoundTrip();
-    testPresetDirtyTracking();
-    testPresetBanks();
-    testHiveBlock();
-    testHiveStepNotes();
-    testHiveScale();
-    testHiveScaleMoves();
-    testHiveQueenInterval();
-    testHiveSpiral();
-    testHiveSlide();
-    testOutputLooper();
-    testStartHere();
-    testHiveGrit();
-    testHiveTrailsTiming();
-    testChainOrder();
-    testParallelRouting();
-    testNonFiniteInput();
-    testSpliceContinuity();
-    testHoney();
-    testGates();
-    testMissingFiles();
-    testParameterOrder();
-    testGraphicEq();
-    testParametricEq();
-    testCarveBands();
-    testReverb();
-    testReverbTypes();
-    testHaunt();
-    testBadImpulseResponses();
-    testAmp();
-    testCab();
-    testWasp();
-    testPerformance();
-
-    std::printf ("\n%s (%d failure%s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures, failures == 1 ? "" : "s");
-    return failures == 0 ? 0 : 1;
+    return runTests (chosen);
 }
