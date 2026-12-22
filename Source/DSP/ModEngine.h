@@ -81,6 +81,7 @@ public:
         hornSpeed = settings.deep ? hornFast : hornSlow;
         drumSpeed = settings.deep ? drumFast : drumSlow;
         current = settings.mode;
+        currentDeep = previousDeep = settings.deep;
         active = 0;
         fade = 0;
         reset();
@@ -124,13 +125,31 @@ public:
         if (settings.mode != current)
         {
             previous = current;
+            previousDeep = currentDeep;
             current = settings.mode;
+            currentDeep = settings.deep;
             active ^= 1;   // the old engine keeps its state in the other slot while it fades out
             if (current == chorus)
                 ensemble.reset();
             else
                 resetSlot (slots[(size_t) active]);
             fade = fadeLength();
+        }
+        else if (settings.deep != currentDeep)
+        {
+            // DEEP is another circuit (polarity, stages, the tape): the same cross-fade, the new side starting from the
+            // old one's memory. CHORUS has its own glide, the ROTARY's speeds have their inertia
+            if (current == chorus || current == rotary)
+                currentDeep = settings.deep;
+            else if (fade == 0)
+            {
+                previous = current;
+                previousDeep = currentDeep;
+                currentDeep = settings.deep;
+                slots[(size_t) (active ^ 1)] = slots[(size_t) active];
+                active ^= 1;
+                fade = fadeLength();
+            }
         }
 
         advanceLfoStart (numSamples);
@@ -143,9 +162,9 @@ public:
             for (int c = 0; c < 2; ++c)
                 std::copy (audio[sw::jmin (c, numChannels - 1)], audio[sw::jmin (c, numChannels - 1)] + n, old[c]);
             const auto shared = sharedState();
-            run (previous, slots[(size_t) (active ^ 1)], old, 2, n);
+            run (previous, previousDeep, slots[(size_t) (active ^ 1)], old, 2, n);
             restoreShared (shared);
-            run (current, slots[(size_t) active], audio, numChannels, n);
+            run (current, currentDeep, slots[(size_t) active], audio, numChannels, n);
             const int total = fadeLength();
             for (int i = 0; i < n; ++i)
             {
@@ -156,7 +175,7 @@ public:
             fade = sw::jmax (0, fade - n);
             return;
         }
-        run (current, slots[(size_t) active], audio, numChannels, numSamples);
+        run (current, currentDeep, slots[(size_t) active], audio, numChannels, numSamples);
     }
 
 private:
@@ -264,7 +283,7 @@ private:
         return (t - 1.0f) / (t + 1.0f);
     }
 
-    void run (int mode, Slot& sl, float* const* audio, int numChannels, int numSamples) noexcept
+    void run (int mode, bool deep, Slot& sl, float* const* audio, int numChannels, int numSamples) noexcept
     {
         if (mode == chorus)
         {
@@ -286,7 +305,7 @@ private:
         }
 
         // the rotors' speeds glide to SLOW / FAST with their inertia
-        const float hornTarget = settings.deep ? hornFast : hornSlow, drumTarget = settings.deep ? drumFast : drumSlow;
+        const float hornTarget = deep ? hornFast : hornSlow, drumTarget = deep ? drumFast : drumSlow;
         const float hornK = 1.0f - std::exp (-1.0f / ((hornTarget > hornSpeed ? 0.7f : 1.5f) * (float) fs));
         const float drumK = 1.0f - std::exp (-1.0f / ((drumTarget > drumSpeed ? 3.5f : 4.5f) * (float) fs));
         const float ringHzNow = SwarmChorus::ringHz (ringSm.getTargetValue());
@@ -315,7 +334,7 @@ private:
                     for (int c = 0; c < 2; ++c)
                     {
                         float d;
-                        if (settings.deep)
+                        if (deep)
                         {
                             // through-zero: the dry waits at the middle of the sweep, the wet passes it
                             const float centre = dMin * std::sqrt (ratio) + 2.0f;
@@ -327,14 +346,14 @@ private:
                         d = sw::jlimit (1.0f, (float) (lineSize - 4), d);
                         const float w = readLine (sl, c, d);
                         // (through-zero reads its dry from the same line, so that line stays dry: no feedback there)
-                        sl.lines[(size_t) c][(size_t) sl.writePos] = settings.deep ? in[c] : in[c] + std::tanh (g * w);
-                        wet[c] = (settings.deep ? -w : w) * (1.0f - 0.4f * std::abs (fb));
+                        sl.lines[(size_t) c][(size_t) sl.writePos] = deep ? in[c] : in[c] + std::tanh (g * w);
+                        wet[c] = (deep ? -w : w) * (1.0f - 0.4f * std::abs (fb));
                     }
                     break;
                 }
                 case phaser:
                 {
-                    const int stages = settings.deep ? 8 : 4;
+                    const int stages = deep ? 8 : 4;
                     const float centre = 180.0f * std::exp2 (manual * 4.5f);
                     const float span = depth * 2.5f;
                     for (int c = 0; c < 2; ++c)
@@ -361,7 +380,7 @@ private:
                     const float upK = 1.0f - std::exp (-1.0f / (0.004f * (float) fs));
                     const float downK = 1.0f - std::exp (-1.0f / (0.014f * (float) fs));
                     const float scale = std::exp2 ((manual - 0.5f) * 2.0f);
-                    const float span = (settings.deep ? 14.0f : 7.0f) * depth;
+                    const float span = (deep ? 14.0f : 7.0f) * depth;
                     for (int c = 0; c < 2; ++c)
                     {
                         const float bright = 0.5f + 0.5f * lfo[c];
@@ -387,7 +406,7 @@ private:
                     const float base = std::pow (10.0f, manual) * 0.001f * (float) fs;   // 1 .. 10 ms
                     const float sweep = 6.0f * depth * depth * 0.001f * (float) fs;
                     float wowNow = 0.0f;
-                    if (settings.deep)
+                    if (deep)
                     {
                         sl.wowPhase += 0.6f / (float) fs;
                         if (sl.wowPhase >= 1.0f) { sl.wowPhase -= 1.0f; sl.wow.next (rng); }
@@ -398,7 +417,7 @@ private:
                         sl.lines[(size_t) c][(size_t) sl.writePos] = in[c];
                         const float d = sw::jlimit (1.0f, (float) (lineSize - 4), base + sweep * (0.5f + 0.5f * lfo[c]) + wowNow + 0.5f * std::abs (wowNow));
                         const float w = readLine (sl, c, d);
-                        wet[c] = settings.deep ? sl.darken[(size_t) c].process (w) : w;
+                        wet[c] = deep ? sl.darken[(size_t) c].process (w) : w;
                     }
                     break;
                 }
@@ -455,6 +474,7 @@ private:
     double fs = 44100.0;
     SwarmChorus ensemble;
     int current = chorus, previous = chorus, fade = 0;
+    bool currentDeep = false, previousDeep = false;
     std::array<std::vector<float>, 2> fadeBuf;
 
     std::array<Slot, 2> slots;

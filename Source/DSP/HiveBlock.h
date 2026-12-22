@@ -222,6 +222,8 @@ public:
     {
         (void) maxBlockSize;   // works in control blocks of 32 samples
         sampleRate = sr;
+        octaveDegrees (0);        // the scale tables are built here, not by the first block that plays
+        scaleDegreesCached (0);
 
         for (auto* v : allVoices())
             v->prepare (sr, 2);

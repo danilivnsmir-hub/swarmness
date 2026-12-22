@@ -17,7 +17,8 @@
  * The loop closes on a whole number of steps of `snap` (samples) when one is given (HIVE's repeats running): a
  * tap a little early records on to the step, a little late starts already into the second lap - the pattern
  * keeps its time. At the longest loop it closes by itself. Every lap crosses into its start over 5 ms from what
- * followed its end, so the seam does not click; start, stop and clear fade over 10 ms.
+ * followed its end, so the seam does not click; an overdub fades in and out over 5 ms where it is punched in and
+ * out; start, stop and clear fade over 10 ms.
  */
 class OutputLooper
 {
@@ -37,6 +38,8 @@ public:
         doubleTapSamples = (long long) (0.4 * sr);
         for (auto& b : undo)
             b.assign ((size_t) doubleTapSamples + 1, 0.0f);
+        for (auto& b : undoTail)
+            b.assign ((size_t) crossfadeLen, 0.0f);
         holdSamples = (long long) (1.0 * sr);
         clear();
     }
@@ -74,6 +77,7 @@ public:
             {
                 if (state == State::overdubbing)
                     takeBackOverdub();
+                overdubGain = 0.0f;
                 state = State::stopped;
             }
             else
@@ -123,15 +127,24 @@ public:
                 if (clearing && gain <= 0.0f) { clearLoop(); clearing = false; }
                 continue;
             }
+            const float overdubStep = 1.0f / (float) sw::jmax (1, crossfadeLen);
+            overdubGain = state == State::overdubbing && ! clearing ? sw::jmin (1.0f, overdubGain + overdubStep)
+                                                                    : sw::jmax (0.0f, overdubGain - overdubStep);
             const bool keepForUndo = state == State::overdubbing && undoCount < (int) undo[0].size();
+            if (keepForUndo)
+                for (size_t ch = 0; ch < 2; ++ch)
+                    undo[ch][(size_t) undoCount] = buf[ch][(size_t) playPos];
             for (int ch = 0; ch < numChannels; ++ch)
             {
                 const float v = read (ch);
-                if (state == State::overdubbing && ! clearing)
+                if (overdubGain > 0.0f && ! clearing)
                 {
-                    if (keepForUndo)
-                        undo[(size_t) ch][(size_t) undoCount] = buf[(size_t) ch][(size_t) playPos];
-                    buf[(size_t) ch][(size_t) playPos] += audio[ch][i];   // (what is played now, added under the loop)
+                    // what is played now, added under the loop - and in what the seam crosses from, or it would
+                    // drop out there for a moment on every lap
+                    const float x = overdubGain * audio[ch][i];
+                    buf[(size_t) ch][(size_t) playPos] += x;
+                    if (! firstLap && playPos < crossfadeLen)
+                        buf[(size_t) ch][(size_t) (length + playPos)] += x;
                 }
                 audio[ch][i] += gain * v;
             }
@@ -156,7 +169,7 @@ private:
         length = playPos = tailToRecord = 0;
         recorded = 0;
         closeAt = -1;
-        gain = 0.0f;
+        gain = overdubGain = 0.0f;
         firstLap = true;
     }
 
@@ -185,6 +198,9 @@ private:
                 state = State::overdubbing;
                 undoFrom = playPos;   // (kept for a double tap's worth, to take back if this tap is the first of one)
                 undoCount = 0;
+                undoTailCount = crossfadeLen - tailToRecord;
+                for (size_t ch = 0; ch < 2; ++ch)
+                    std::copy_n (buf[ch].begin() + length, undoTailCount, undoTail[ch].begin());
                 break;
             case State::overdubbing: state = State::playing;     break;
             case State::stopped:
@@ -211,9 +227,13 @@ private:
     /** A double tap from PLAY: its first tap overdubbed for a moment - put the loop back as it was. */
     void takeBackOverdub() noexcept
     {
+        // (backwards: a loop shorter than the double tap went round, the oldest copy is the one to end on)
         for (size_t ch = 0; ch < 2; ++ch)
-            for (int k = 0; k < undoCount; ++k)
+        {
+            for (int k = undoCount; --k >= 0;)
                 buf[ch][(size_t) ((undoFrom + k) % length)] = undo[ch][(size_t) k];
+            std::copy_n (undoTail[ch].begin(), undoTailCount, buf[ch].begin() + length);
+        }
         undoCount = 0;
     }
 
@@ -230,11 +250,11 @@ private:
     }
 
     double sampleRate = 48000.0;
-    std::array<std::vector<float>, 2> buf, undo;
-    int undoFrom = 0, undoCount = 0;
+    std::array<std::vector<float>, 2> buf, undo, undoTail;
+    int undoFrom = 0, undoCount = 0, undoTailCount = 0;
     int capacity = 1, length = 0, playPos = 0, crossfadeLen = 240, tailToRecord = 0;
     long long recorded = 0, closeAt = -1, now = 0, pressedAt = -1, lastTapAt = -1000000, doubleTapSamples = 19200, holdSamples = 48000;
     State state = State::empty;
-    float gain = 0.0f, fadeStep = 0.002f;
+    float gain = 0.0f, fadeStep = 0.002f, overdubGain = 0.0f;
     bool firstLap = true, held = false, clearing = false;
 };

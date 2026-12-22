@@ -84,6 +84,7 @@ public:
         for (auto& c : ch)
             c = {};
         for (auto& e : namEq) e.reset();
+        namEqSnap = true;
         if (oversampler != nullptr) oversampler->reset();
         gate.reset();
         firstUpdate = true;
@@ -560,15 +561,32 @@ private:
             return;
 
         // post EQ at the host rate
-        namEq[0].setShelf (false, 110.0, namKnobDb (settings.namBass, 12.0f), fs);
-        namEq[1].setPeak (650.0, 0.8, namKnobDb (settings.namMid, 12.0f), fs);
-        namEq[2].setShelf (true, 2800.0, namKnobDb (settings.namTreble, 12.0f), fs);
-        namEq[3].setShelf (true, 5500.0, namKnobDb (settings.namPresence, 7.0f), fs);
-        namEq[4].setPeak (85.0, 0.9, namKnobDb (settings.namDepth, 7.0f), fs);
-        for (auto& e : namEq)
-            for (int c = 0; c < numCh; ++c)
-                for (int i = 0; i < numSamples; ++i)
-                    audio[c][i] = e.process (audio[c][i], c);
+        const std::array<float, 5> wanted { settings.namBass, settings.namMid, settings.namTreble, settings.namPresence, settings.namDepth };
+        if (namEqSnap)
+            namEqCur = wanted;
+        namEqSnap = false;
+        for (int start = 0; start < numSamples;)
+        {
+            // knobs on the move glide in steps of 32 samples, still ones take the whole block
+            const bool moving = namEqCur != wanted;
+            const int n = moving ? juce::jmin (32, numSamples - start) : numSamples - start;
+            if (moving)
+            {
+                const float glide = 1.0f - std::exp (-32.0f / (0.01f * (float) fs));
+                for (size_t k = 0; k < wanted.size(); ++k)
+                    namEqCur[k] = std::abs (wanted[k] - namEqCur[k]) < 1.0e-3f ? wanted[k] : namEqCur[k] + glide * (wanted[k] - namEqCur[k]);
+            }
+            namEq[0].setShelf (false, 110.0, namKnobDb (namEqCur[0], 12.0f), fs);
+            namEq[1].setPeak (650.0, 0.8, namKnobDb (namEqCur[1], 12.0f), fs);
+            namEq[2].setShelf (true, 2800.0, namKnobDb (namEqCur[2], 12.0f), fs);
+            namEq[3].setShelf (true, 5500.0, namKnobDb (namEqCur[3], 7.0f), fs);
+            namEq[4].setPeak (85.0, 0.9, namKnobDb (namEqCur[4], 7.0f), fs);
+            for (auto& e : namEq)
+                for (int c = 0; c < numCh; ++c)
+                    for (int i = start; i < start + n; ++i)
+                        audio[c][i] = e.process (audio[c][i], c);
+            start += n;
+        }
     }
 
     //==============================================================================
@@ -634,4 +652,6 @@ private:
     // NAM (amp captures are levelled to a common loudness)
     NamRunner namRunner { true };
     std::array<EqBand, 5> namEq;
+    std::array<float, 5> namEqCur {};   // the EQ's knobs as they play (they glide to the settings)
+    bool namEqSnap = true;
 };

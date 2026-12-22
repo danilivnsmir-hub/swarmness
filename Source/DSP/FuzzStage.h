@@ -82,6 +82,7 @@ public:
         cleanDelay.prepare ({ sr, (juce::uint32) maxBlockSize, (juce::uint32) kMaxChannels });
         cleanDelay.setDelay ((float) getLatencySamples());
         cleanCopy.setSize (kMaxChannels, maxBlockSize, false, false, true);
+        controls.assign ((size_t) (maxBlockSize / kControlBlock + 1), {});
 
         onMix.reset (sr, 0.02);
         onMix.setCurrentAndTargetValue (isOn ? 1.0f : 0.0f);
@@ -181,6 +182,9 @@ public:
         {
             const int n = juce::jmin (kControlBlock, numSamples - start);
             advanceControls();
+            // the later stages run over the whole block again: they follow the same steps, not the block's last value
+            controls[(size_t) (start / kControlBlock)] = { sFuzz.get(), sGate.get(), sGlare.get(), sTone.get(), sScoop.get(), sBlend.get(),
+                                                           sSag.get(), sCrush.get(), sScoopFreq.get(), sThumpDb.get(), sTrimDb.get() };
 
             // the pick envelope (tone dynamics below) and the input gate, keyed from the fuzz's input
             for (int i = start; i < start + n; ++i)
@@ -211,21 +215,6 @@ public:
         // ---- clipping stages (4x oversampled)
         auto up = oversampler->processSamplesUp (sub);
         {
-            const int upSamples = (int) up.getNumSamples();
-            const float f = sFuzz.get(), g = sGate.get(), gl = sGlare.get();
-
-            const float gain1 = juce::Decibels::decibelsToGain (4.0f + 30.0f * f);
-            const float gain2 = juce::Decibels::decibelsToGain (6.0f + 22.0f * f);
-            const float drive3 = 1.0f + 1.5f * f;                  // output stage: squares the peaks more at high FUZZ
-            const float norm3 = 1.0f / std::tanh (drive3 * kStage3In * kStage3Nominal);
-            const float bias = 0.45f * g;
-            const float threshold = 0.06f * g * g;
-            const float glareAmt = 2.2f * gl;
-            const float sag = sSag.get();
-            // supply recovery: longer at high SAG -> slower bloom
-            const float sagRelease = (float) (1.0 - std::exp (-1.0 / ((0.04 + 0.16 * sag) * osSampleRate)));
-            const float capDepth = 0.35f + 0.65f * sag;   // coupling-cap memory, always a little
-
             // slow thermal drift of the parts, independent per channel
             driftCounter += numSamples;
             if (driftCounter >= (int) (0.6 * sampleRate))
@@ -250,7 +239,24 @@ public:
                 auto& ohs = octHpState[(size_t) c];
                 auto& ohi = octHpIn[(size_t) c];
 
-                for (int i = 0; i < upSamples; ++i)
+                const int upSamples = (int) up.getNumSamples(), upStep = kControlBlock << osFactorLog2;
+                for (int from = 0; from < upSamples; from += upStep)
+                {
+                const auto& k = controls[(size_t) (from / upStep)];
+                const float f = k.fuzz, g = k.gate;
+                const float gain1 = juce::Decibels::decibelsToGain (4.0f + 30.0f * f);
+                const float gain2 = juce::Decibels::decibelsToGain (6.0f + 22.0f * f);
+                const float drive3 = 1.0f + 1.5f * f;                  // output stage: squares the peaks more at high FUZZ
+                const float norm3 = 1.0f / std::tanh (drive3 * kStage3In * kStage3Nominal);
+                const float bias = 0.45f * g;
+                const float threshold = 0.06f * g * g;
+                const float glareAmt = 2.2f * k.glare;
+                const float sag = k.sag;
+                // supply recovery: longer at high SAG -> slower bloom
+                const float sagRelease = (float) (1.0 - std::exp (-1.0 / ((0.04 + 0.16 * sag) * osSampleRate)));
+                const float capDepth = 0.35f + 0.65f * sag;   // coupling-cap memory, always a little
+
+                for (int i = from; i < juce::jmin (from + upStep, upSamples); ++i)
                 {
                     const float x = data[i];
 
@@ -304,6 +310,7 @@ public:
 
                     data[i] = preDc[(size_t) c].process (out);
                 }
+                }
             }
         }
         oversampler->processSamplesDown (sub);
@@ -312,27 +319,28 @@ public:
         for (int start = 0; start < numSamples; start += kControlBlock)
         {
             const int n = juce::jmin (kControlBlock, numSamples - start);
-            const float t = 2.0f * sTone.get() - 1.0f;                        // -1 dark .. +1 bright
+            const auto& k = controls[(size_t) (start / kControlBlock)];
+            const float t = 2.0f * k.tone - 1.0f;                        // -1 dark .. +1 bright
             const float lowG  = juce::Decibels::decibelsToGain (-5.0f * t);
             const float highG = juce::Decibels::decibelsToGain (9.0f * t - 2.0f);
             // brighter on the pick, darker in the decay (more so with SAG)
             const float pick = juce::jlimit (0.0f, 1.0f, gateEnv * 5.0f);
-            const float dyn = 0.35f + 0.5f * sSag.get();
-            const float fizzHz = 3200.0f * std::pow (3.5f, sTone.get()) * (1.0f - dyn * 0.45f + dyn * 0.55f * pick);
-            const float scoopDb = -20.0f * sScoop.get();
-            const float blend = sBlend.get();
+            const float dyn = 0.35f + 0.5f * k.sag;
+            const float fizzHz = 3200.0f * std::pow (3.5f, k.tone) * (1.0f - dyn * 0.45f + dyn * 0.55f * pick);
+            const float scoopDb = -20.0f * k.scoop;
+            const float blend = k.blend;
             // Voice trim, plus make-up at low FUZZ where the clippers do not compress yet
-            const float lowFuzz = 1.0f - sFuzz.get();
-            const float level = 0.42f * juce::Decibels::decibelsToGain (sTrimDb.get() + 10.0f * lowFuzz * lowFuzz);
+            const float lowFuzz = 1.0f - k.fuzz;
+            const float level = 0.42f * juce::Decibels::decibelsToGain (k.trimDb + 10.0f * lowFuzz * lowFuzz);
             // CRUSH: fewer bits and a sample-and-hold on the fuzz (the clean signal underneath stays clean)
-            const float crush = sCrush.get();
+            const float crush = k.crush;
             const int holdN = 1 + (int) std::round (11.0f * crush * crush);
             const float quantum = crush > 0.001f ? std::exp2 (1.0f - (16.0f - 12.0f * crush)) : 0.0f;
 
             for (int c = 0; c < numChannels; ++c)
             {
-                scoopBell[(size_t) c].setParams (sampleRate, sScoopFreq.get(), 0.7f, scoopDb);
-                thump[(size_t) c].setParams (sampleRate, 110.0f, 0.8f, sThumpDb.get());
+                scoopBell[(size_t) c].setParams (sampleRate, k.scoopFreq, 0.7f, scoopDb);
+                thump[(size_t) c].setParams (sampleRate, 110.0f, 0.8f, k.thumpDb);
                 fizzLp[(size_t) c].setParams (sampleRate, fizzHz, 0.7071f);
             }
 
@@ -431,6 +439,10 @@ private:
         const float x = juce::jlimit (-3.0f, 3.0f, v / lim);
         return lim * x * (27.0f + x * x) / (27.0f + 9.0f * x * x);   // tanh, Pade
     }
+    /** The smoothed knobs of one control block. */
+    struct Controls { float fuzz = 0, gate = 0, glare = 0, tone = 0, scoop = 0, blend = 0, sag = 0, crush = 0, scoopFreq = 0, thumpDb = 0, trimDb = 0; };
+    std::vector<Controls> controls;
+
     static constexpr float kDiode1 = 3.0f, kDiode2 = 2.5f;
     static constexpr float kStage3In = 0.35f;       // how hard the stage-2 swing drives the output stage
     static constexpr float kStage3Nominal = 1.6f;  // typical stage-2 peak (sets the output normalisation)

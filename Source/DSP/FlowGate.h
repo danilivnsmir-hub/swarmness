@@ -76,8 +76,9 @@ public:
         // the stutter's memory: 4 s (REVERSE reads a whole step back, HALF a whole step behind)
         recSize = sw::nextPowerOfTwo ((int) std::ceil (sr * 4.0) + 8);
         recMask = recSize - 1;
-        for (auto& r : rec)
-            r.assign ((size_t) recSize, 0.0f);
+        for (auto* bufs : { &rec, &held })
+            for (auto& r : *bufs)
+                r.assign ((size_t) recSize, 0.0f);
         engage.reset (sr, 0.02);
         engage.setCurrentAndTargetValue (0.0f);
         fadeLen = juce::jmax (8, (int) (0.0025 * sr));
@@ -99,6 +100,7 @@ public:
             std::fill (r.begin(), r.end(), 0.0f);
         now = 0;
         lastStep = -1;
+        patternRestarted = false;
         cur = prev = {};
         fade = 0;
         holding = false;
@@ -157,7 +159,10 @@ public:
         if (ppqAtBlockStart.has_value())
         {
             const double p = *ppqAtBlockStart * cyclesPerBeat;
-            phase = p - std::floor (p);
+            const double now01 = p - std::floor (p);
+            if (now01 < phase - 0.5)
+                patternRestarted = true;   // the bar line fell between two blocks
+            phase = now01;
         }
     }
 
@@ -206,7 +211,10 @@ public:
 
             phase += cyclesPerSample;
             if (phase >= 1.0)
+            {
                 phase -= std::floor (phase);
+                patternRestarted = true;
+            }
         }
     }
 
@@ -218,6 +226,7 @@ private:
         juce::int64 t0 = 0;      // when it started (in the memory's clock)
         juce::int64 start = 0;   // where it reads from
         int len = 0;             // loop length (REPEAT / HOLD) or step length (STOP)
+        bool fromHeld = false;   // HOLD: the slice kept in `held` (the memory goes round under a long hold)
     };
 
     void record (float* const* audio, int numChannels, int i) noexcept
@@ -251,11 +260,12 @@ private:
                 const juce::int64 L = juce::jmax (1, s.len);
                 const juce::int64 ti = nowIndex - s.t0;
                 const juce::int64 x = ti % L;
-                const float looped = readAt (c, (double) (s.start + x));
+                auto at = [&] (juce::int64 k) { return s.fromHeld ? held[(size_t) c][(size_t) k] : readAt (c, (double) (s.start + k)); };
+                const float looped = at (x);
                 if (ti >= L && x < fadeLen)   // the loop's seam: from where the last pass would go on, into the start again
                 {
                     const float w = 0.5f - 0.5f * std::cos (swarm::kPi * (float) x / (float) fadeLen);
-                    return readAt (c, (double) (s.start + L + x)) * (1.0f - w) + looped * w;
+                    return at (L + x) * (1.0f - w) + looped * w;
                 }
                 return looped;
             }
@@ -313,7 +323,8 @@ private:
             {
                 Source h;
                 h.kind = actRepeat;
-                h.len = juce::jmax (32, sliceSamples > 0 ? sliceSamples : (int) stepLen);
+                h.len = juce::jlimit (32, recSize - fadeLen - 8, sliceSamples > 0 ? sliceSamples : (int) stepLen);
+                h.fromHeld = true;
                 h.t0 = idx;
                 h.start = idx - h.len;   // the slice just played, at once
                 switchTo (h);
@@ -325,7 +336,16 @@ private:
                 switchTo (back);
             }
         }
-        if (step != lastStep)
+        // the slice is copied while its first pass (and the seam after it) plays
+        if (holding && cur.fromHeld)
+            if (const auto k = idx - cur.t0; k < cur.len + fadeLen)
+                for (size_t c = 0; c < 2; ++c)
+                    held[c][(size_t) k] = rec[c][(size_t) ((cur.start + k) & recMask)];
+
+        // a new step - with a pattern of one step, every time round
+        const bool again = patternRestarted && pattern.numSteps == 1;
+        patternRestarted = false;
+        if (step != lastStep || again)
         {
             lastStep = step;
             stepStart = idx;
@@ -398,7 +418,8 @@ private:
     juce::int64 recMask = 0, now = 0, stepStart = 0;
     double stepLen = 1000.0;
     bool holdWanted = false, holding = false;
-    std::array<std::vector<float>, 2> rec;
+    std::array<std::vector<float>, 2> rec, held;
+    bool patternRestarted = false;
     Source cur, prev;
     std::array<swarm::SVF, 2> lowPass;
     float lastCutoff = -1.0f;

@@ -135,8 +135,12 @@ public:
                 juce::FloatVectorOperations::clear (audio[c], numSamples);
             return;
         }
-        inGain *= calGain;
-        outGain *= loudGain;
+        for (auto [gain, target] : { std::pair { &inSm, inGain * calGain }, std::pair { &outSm, outGain * loudGain } })
+        {
+            if (snapGains) gain->setCurrentAndTargetValue (target);
+            else           gain->setTargetValue (target);
+        }
+        snapGains = false;
         juce::dsp::AudioBlock<float> block (audio, (size_t) numCh, (size_t) numSamples);
         juce::dsp::AudioBlock<float> up;
         float* os[2] { audio[0], numCh > 1 ? audio[1] : nullptr };
@@ -153,7 +157,7 @@ public:
         const int capacity = (int) modelIn.size();
         for (int i = 0; i < nOs; ++i)
         {
-            const float x = (numCh > 1 ? 0.5f * (os[0][i] + os[1][i]) : os[0][i]) * inGain;
+            const float x = (numCh > 1 ? 0.5f * (os[0][i] + os[1][i]) : os[0][i]) * inSm.getNextValue();
             down.push (x, [&] (float v) { if (nModel < capacity) modelIn[(size_t) nModel++] = v; });
         }
         if (nModel > 0)
@@ -161,7 +165,7 @@ public:
 
         const int qSize = (int) outQueue.size();
         for (int k = 0; k < nModel; ++k)
-            upRs.push (modelOut[(size_t) k] * outGain, [&] (float v)
+            upRs.push (modelOut[(size_t) k] * outSm.getNextValue(), [&] (float v)
             {
                 if (qCount < qSize)
                 {
@@ -236,6 +240,9 @@ private:
         // a little prefill absorbs the +-1 sample jitter of the rate conversion
         const int prefill = (int) std::ceil (fsOs / modelRate) * 3 + 4;
         qCount = juce::jmin (prefill, (int) outQueue.size());
+        inSm.reset (fsOs, 0.02);
+        outSm.reset (modelRate, 0.02);
+        snapGains = true;   // a new stream starts at its level (it fades in anyway)
         calGain = 1.0f;
         loudGain = 1.0f;
         if (active != nullptr && active->hasInputLevel())
@@ -260,4 +267,6 @@ private:
     float fade = 1.0f;   // swap fade (audio thread)
     int fadeDir = 0;
     float calGain = 1.0f, loudGain = 1.0f;
+    juce::SmoothedValue<float> inSm, outSm;   // the trims glide (automation, a scene change)
+    bool snapGains = true;
 };

@@ -37,6 +37,7 @@ public:
         {
             float x = audio[0][i];
             if (numCh > 1) x = 0.5f * (x + audio[1][i]);
+            if (! (std::abs (x) < 1.0e4f)) x = 0.0f;   // a NaN / Inf from the host would stay in the filters
             lp1 += lpA * (x - lp1);
             lp2 += lpA * (lp1 - lp2);
             acc += lp2;
