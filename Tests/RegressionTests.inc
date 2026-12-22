@@ -254,7 +254,11 @@ void testRegressionDsp()
     }
 }
 
-#if JUCE_MAC
+#if JUCE_MAC && ! (defined (__has_feature) && __has_feature (address_sanitizer))
+ #define COUNTS_ALLOCATIONS 1   // (the address sanitizer has a malloc of its own, without the hook)
+#endif
+
+#if COUNTS_ALLOCATIONS
 /** Counts this thread's allocations while it lives (malloc, new, JUCE's own - libmalloc's logging hook). */
 struct AllocationCount
 {
@@ -271,7 +275,7 @@ struct AllocationCount
 
 void testNoAllocations()
 {
-   #if JUCE_MAC
+   #if COUNTS_ALLOCATIONS
     std::printf ("\nThe audio thread never allocates (every factory preset played, reset() too)\n");
     const double sr = 48000.0;
     const auto input = makeGuitar (sr, 256 * 40);
@@ -304,6 +308,8 @@ void testNoAllocations()
     check (seen > 0, "the counter counts");
     check (playing.isEmpty(), "processBlock() does not allocate " + playing.joinIntoString (", ").substring (0, 200));
     check (resetting.isEmpty(), "reset() does not allocate " + resetting.joinIntoString (", ").substring (0, 200));
+   #else
+    std::printf ("\nAllocations on the audio thread: skipped (counted on macOS only, without the address sanitizer)\n");
    #endif
 }
 
