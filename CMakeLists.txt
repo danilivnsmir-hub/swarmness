@@ -52,7 +52,7 @@ endif()
 # Built as its own C++20 library behind a small interface (Source/Amp/NamModel.h),
 # so the rest of the project stays C++17. -DNAM_CORE_PATH / -DEIGEN_PATH use local copies.
 # ============================================================================
-set(SWARMNESS_NAM_COMMIT "0b3d3c97")
+set(SWARMNESS_NAM_COMMIT "0b3d3c97b0859a3a8c92a8628c4dd89a25eb5842")
 set(SWARMNESS_EIGEN_COMMIT "bc3b39870ecb690a623a3f49149a358b95c5781d")
 
 if(NOT DEFINED NAM_CORE_PATH AND DEFINED ENV{NAM_CORE_PATH})

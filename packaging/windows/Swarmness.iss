@@ -49,6 +49,7 @@ Type: filesandordirs; Name: "{localappdata}\Programs\Common\VST3\Swarmness.vst3"
 [Files]
 Source: "{#BuildDir}\VST3\Swarmness.vst3\*"; DestDir: "{commoncf64}\VST3\Swarmness.vst3"; Components: vst3; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#BuildDir}\Standalone\Swarmness.exe"; DestDir: "{app}"; Components: standalone; Flags: ignoreversion
+Source: "{#BuildDir}\VST3\Swarmness.vst3\Contents\Resources\Licences\*"; DestDir: "{app}\Licences"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\Swarmness"; Filename: "{app}\Swarmness.exe"; Components: standalone
