@@ -222,10 +222,11 @@ namespace fuzzcircuits
             return sw::jmin (0.6f, 0.35f * std::pow (170.0f, howl) * sw::jmin (1.0f, howl * 10.0f) / sw::jmax (1.0f, smallGain));
         }
 
-        /** Where it sings: up with FUZZ, down with GATE; a loud note pulls it down and it climbs back as the note dies. */
+        /** Where it sings: the guitar's own low and middle register, up with FUZZ, down with GATE. A loud note pushes it up
+            and it sinks back as the note dies: a groan, never a whistle left hanging over the tail. */
         static float pitchHz (float fuzz, float gate, float sag, float level) noexcept
         {
-            return 170.0f * std::exp2 (3.7f * fuzz - 1.8f * gate) * (1.0f - (0.25f + 0.35f * sag) * sw::jmin (1.0f, 2.5f * level));
+            return 90.0f * std::exp2 (2.4f * fuzz - 1.2f * gate) * (1.0f + (0.15f + 0.35f * sag) * sw::jmin (1.0f, 2.5f * level));
         }
 
         /** The pitch, now and then (it is steady enough to follow every few samples). */

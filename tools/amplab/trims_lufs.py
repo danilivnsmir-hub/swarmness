@@ -2,7 +2,7 @@
 import sys, os, re, glob, json, subprocess, numpy as np, soundfile as sf
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(__file__)); from lufs import lufs
-ROOT=os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')); T=ROOT+'/build/SwarmnessTests_artefacts/Release/SwarmnessTests'
+ROOT=os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')); T=os.environ.get('SWARMNESS_TESTS', ROOT+'/build/SwarmnessTests_artefacts/Release/SwarmnessTests')
 di, target = sys.argv[1], float(sys.argv[2]); apply = len(sys.argv) > 3
 src=open(ROOT+'/Source/Preset/PresetManager.cpp').read()
 names=json.loads(subprocess.run([T,'--list-presets'],capture_output=True,text=True).stdout)

@@ -327,8 +327,10 @@ namespace
     {
         std::printf ("\nSTING MIX 0%% with +1 OCT held returns the dry signal aligned with the reported latency\n");
         SwarmnessAudioProcessor p;
-        p.getPresetManager().loadPreset ("Killer Bee");
+        p.getPresetManager().loadPreset ("Groove Dive");
         setParam (p, ParamIDs::fuzzOn, 0.0f);
+        setParam (p, ParamIDs::drvOn, 0.0f);
+        setParam (p, ParamIDs::inGate, 0.0f);
         setParam (p, ParamIDs::ampOn, 0.0f);   // (the presets play through a rig now - this test wants the bare path)
         setParam (p, ParamIDs::cabOn, 0.0f);
         setParam (p, ParamIDs::output, 0.0f);
@@ -1191,15 +1193,25 @@ namespace
             check (off < -100.0 && on > -26.0 && on < -6.0 && allFinite (alone), juce::String::formatted ("%s: HOWL 60 sings by itself at %.0f dB (0: %.0f dB)", names[c], on, off));
             auto low = s;
             low.fuzz = 0.4f;
-            auto crossings = [] (const juce::AudioBuffer<float>& b) { int n = 0; for (int i = 48001; i < 72000; ++i) n += b.getSample (0, i) > 0.0f && b.getSample (0, i - 1) <= 0.0f; return n; };
-            const int high = crossings (alone), deep = crossings (play (low, silence));
+            // the lowest partial that carries the sound (LOGIC sings with its octave below)
+            auto pitch = [&] (const juce::AudioBuffer<float>& b)
+            {
+                std::vector<double> level;
+                for (int hz = 40; hz < 2400; hz += 2) level.push_back (toneDb (b, sr, hz, 48000, 24000));
+                const double top = *std::max_element (level.begin(), level.end());
+                for (size_t k = 1; k + 1 < level.size(); ++k)
+                    if (level[k] > top - 9.0 && level[k] >= level[k - 1] && level[k] >= level[k + 1]) return 40 + 2 * (int) k;
+                return 0;
+            };
+            const int high = pitch (alone), deep = pitch (play (low, silence));
             juce::AudioBuffer<float> sum (1, 72000);
             sum.clear();
             sum.addFrom (0, 0, alone, 0, 0, 72000, 0.5f);
             sum.addFrom (0, 0, alone, 1, 0, 72000, 0.5f);
             const double mono = juce::Decibels::gainToDecibels ((double) sum.getRMSLevel (0, 24000, 48000), -150.0);
             check (mono > on - 3.0, juce::String::formatted ("...and stays there in mono (%.1f dB)", mono - on));
-            check (high > deep * 5 / 4, juce::String::formatted ("...FUZZ moves its pitch (%d Hz, %d Hz at FUZZ 40)", high * 2, deep * 2));
+            check (high > deep * 5 / 4, juce::String::formatted ("...FUZZ moves its pitch (%d Hz, %d Hz at FUZZ 40)", high, deep));
+            check (high < 400, juce::String::formatted ("...in the guitar's own register, not a whistle (%d Hz)", high));
             s.howl = 0.35f;
             const auto note = play (s, makeSine (sr, 48000, 110.0, 0.3f));
             double between = -200.0;
@@ -1208,6 +1220,9 @@ namespace
                 between = juce::jmax (between, toneDb (note, sr, hz - 7.5, 28800, 19200));
             check (between < toneDb (note, sr, 110.0, 28800, 19200) - 20.0, juce::String::formatted ("...a note pushes it aside (%.0f dB)", between));
         }
+
+        // under a dying note it sinks: the pitch at rest is the lowest one
+        check (fuzzcircuits::Howl::pitchHz (0.7f, 0.0f, 0.5f, 0.0f) < 0.85f * fuzzcircuits::Howl::pitchHz (0.7f, 0.0f, 0.5f, 0.4f), "HOWL glides down as the note dies");
 
         // another circuit: no bang, and what it is afterwards does not depend on what it was
         {
@@ -1521,7 +1536,7 @@ namespace
     {
         std::printf ("\nCopy / paste of a block's settings\n");
         SwarmnessAudioProcessor a, b;
-        a.getPresetManager().loadPreset ("Smooth Lead");
+        a.getPresetManager().loadPreset ("Endless Sustain");
         resetToInit (b);
         const auto ids = a.getPresetManager().parameterIdsOf (Chain::drive);
         check (ids.contains (ParamIDs::drvDrive) && ids.contains (ParamIDs::drvCharacter) && ! ids.contains (Chain::slotIds[Chain::drive])
@@ -1548,8 +1563,6 @@ namespace
         const int after[] { Chain::amp, Chain::cab, Chain::swarm, Chain::wings, Chain::haunt, Chain::crypt };
         for (const auto& name : p.getPresetManager().getAllPresetNames())
         {
-            if (name == "Smoke in the Crypt")
-                continue;   // the trick: CRYPT moved to the very front, into SMOKE (the fuzz still sits in front of the amp)
             p.getPresetManager().loadPreset (name);
             for (int scene = 0; scene < PresetManager::kScenes; ++scene)
             {
@@ -1591,10 +1604,10 @@ namespace
         resetToInit (p);
         auto& pm = p.getPresetManager();
         const auto amps = pm.blockPresetSources (Chain::amp);
-        check (amps.contains ("Steel Lead") && ! amps.contains ("Init") && ! amps.contains ("Jumbo Smoke (FX)"), "AMP sources: presets with the AMP on, no FX copies (" + juce::String (amps.size()) + ")");
-        check (pm.applyBlockFromPreset (Chain::amp, "Steel Lead") && p.getAPVTS().getRawParameterValue (ParamIDs::ampChannel)->load() == 2.0f
+        check (amps.contains ("Modern Rhythm") && ! amps.contains ("Init") && ! amps.contains ("Jumbo Wall (FX)"), "AMP sources: presets with the AMP on, no FX copies (" + juce::String (amps.size()) + ")");
+        check (pm.applyBlockFromPreset (Chain::amp, "Modern Rhythm") && p.getAPVTS().getRawParameterValue (ParamIDs::ampChannel)->load() == 2.0f
                && p.getAPVTS().getRawParameterValue (ParamIDs::ampOn)->load() == 1.0f && p.getAPVTS().getRawParameterValue (ParamIDs::cabOn)->load() == 0.0f,
-               "the AMP of Steel Lead: LEAD, on - the CAB untouched");
+               "the AMP of Modern Rhythm: LEAD, on - the CAB untouched");
         setParam (p, ParamIDs::ampGain, 8.5f);
         const auto dir = PresetManager::blockPresetsDirectory (Chain::amp);
         pm.deleteUserBlockPreset (Chain::amp, "Test Amp");
@@ -1798,7 +1811,7 @@ namespace
                 for (int i = 0; i < input.getNumSamples(); ++i)
                     input.setSample (ch, i, amp * (rng.nextFloat() * 2.0f - 1.0f));
 
-            for (const char* preset : { "Jumbo Smoke", "Glare Scream", "Doom Cathedral", "Smoked Out", "Hive Collapse", "Panic - Octave Panic" })
+            for (const char* preset : { "Jumbo Wall", "Octave Rip", "Procession", "Velcro Riff", "Hive Collapse", "Broken Toy" })
             {
                 SwarmnessAudioProcessor p;
                 p.getPresetManager().loadPreset (preset);
@@ -2149,7 +2162,7 @@ namespace
     {
         std::printf ("\nState save / restore\n");
         SwarmnessAudioProcessor a;
-        a.getPresetManager().loadPreset ("Honey Ladder");
+        a.getPresetManager().loadPreset ("Arpeggio Repeats");
         setParam (a, ParamIDs::fuzz, 42.0f);
         setParam (a, ParamIDs::oct1, 1.0f);   // momentary switch left down
         juce::MemoryBlock mb;
@@ -2158,10 +2171,10 @@ namespace
         SwarmnessAudioProcessor b;
         b.setStateInformation (mb.getData(), (int) mb.getSize());
         auto value = [&b] (const char* id) { return b.getAPVTS().getRawParameterValue (id)->load(); };
-        check (std::abs (value (ParamIDs::fuzz) - 42.0f) < 0.05f && std::abs (value (ParamIDs::rbMagic) - 65.0f) < 0.05f,
+        check (std::abs (value (ParamIDs::fuzz) - 42.0f) < 0.05f && std::abs (value (ParamIDs::rbMagic) - 80.0f) < 0.05f,
                "parameters restored");
         check (value (ParamIDs::oct1) < 0.5f, "momentary footswitch not restored as held");
-        check (b.getPresetManager().getCurrentPresetName() == "Honey Ladder", "preset name restored");
+        check (b.getPresetManager().getCurrentPresetName() == "Arpeggio Repeats", "preset name restored");
     }
 
     void testPresetDirtyTracking()
@@ -2169,11 +2182,11 @@ namespace
         std::printf ("\nPreset dirty tracking\n");
         SwarmnessAudioProcessor p;
         auto& pm = p.getPresetManager();
-        pm.loadPreset ("Killer Bee");
+        pm.loadPreset ("Groove Dive");
         check (! pm.isDirty(), "clean after load");
         setParam (p, ParamIDs::fuzzBlend, 12.0f);
         check (pm.isDirty(), "dirty after edit");
-        pm.loadPreset ("Killer Bee");
+        pm.loadPreset ("Groove Dive");
         setParam (p, ParamIDs::oct2, 1.0f);
         setParam (p, ParamIDs::bypass, 1.0f);
         check (! pm.isDirty(), "footswitches / bypass do not affect preset state");
@@ -2522,8 +2535,9 @@ namespace
         auto renderGate = [&] (float gate)
         {
             SwarmnessAudioProcessor p;
-            p.getPresetManager().loadPreset ("Steel Lead");
+            p.getPresetManager().loadPreset ("Modern Rhythm");
             setParam (p, ParamIDs::inGate, 0.0f);   // the preset's chain gate off: this is about the AMP's own
+            setParam (p, ParamIDs::drvOn, 0.0f);     // (and no boost in front)
             setParam (p, ParamIDs::ampGate, gate);
             auto out = render (p, di, sr, 256);
             return std::make_pair (std::move (out), p.getLatencySamples());
@@ -2538,7 +2552,8 @@ namespace
         {
             // the GATE after INPUT (the whole chain's gate): the same job with the AMP's own gate off
             SwarmnessAudioProcessor p;
-            p.getPresetManager().loadPreset ("Steel Lead");
+            p.getPresetManager().loadPreset ("Modern Rhythm");
+            setParam (p, ParamIDs::drvOn, 0.0f);
             setParam (p, ParamIDs::ampGate, 0.0f);
             setParam (p, ParamIDs::inGate, 45.0f);
             auto g = render (p, di, sr, 256);
@@ -3952,8 +3967,8 @@ namespace
     // Golden renders: the sound of the key presets, pinned. A change to an amp, a cabinet or a preset that moves
     // the level, the spectrum, the crest or the way quiet notes sit under loud ones fails here - on purpose or not.
     // After an intended change: SwarmnessTests --golden-update (rewrites Tests/golden/presets.json; commit it).
-    const char* const goldenPresets[10] { "Chorus Clean", "Blues Drive", "Clean Push", "Brit Crunch", "Rock Rhythm",
-                                          "Modern Rhythm", "Djent Tight", "Lead Singing", "Jumbo Smoke", "Doom Cathedral" };
+    const char* const goldenPresets[10] { "Wide Clean", "On the Edge", "Hard Rock Stack", "Pit Riff", "Two Amp Wall",
+                                          "Modern Rhythm", "Piston", "Endless Sustain", "Jumbo Wall", "Procession" };
     const double goldenBands[18] { 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 6300 };
 
     juce::File goldenFile() { return juce::File (__FILE__).getSiblingFile ("golden").getChildFile ("presets.json"); }
@@ -5139,7 +5154,7 @@ namespace
         check (std::abs (fresh[ampKnobsFor (0, 2).gain] - 3.0f) < 1.0e-4f, "a new preset keeps each channel's own value");
 
         // a factory preset sounds as it did: its knobs on whatever channel it picks
-        p.getPresetManager().loadPreset ("Dual Wall");
+        p.getPresetManager().loadPreset ("Two Amp Wall");
         const int ch = juce::roundToInt (p.getAPVTS().getRawParameterValue (ampChannel)->load());
         if (ch < 3)
             check (std::abs (p.ampSettingsForTests (0).gain * 10.0f - p.getAPVTS().getRawParameterValue (ampGain)->load()) < 1.0e-3f,
@@ -5165,10 +5180,10 @@ namespace
         }
 
         // factory scenes that turn amp knobs turn them on the channel they play (written before the channels split)
-        p.getPresetManager().loadPreset ("Brit Crunch");
-        p.getPresetManager().selectScene (2);   // CRUNCH, LEAD, CLEAN
-        check (std::abs (p.ampSettingsForTests (0).gain * 10.0f - 2.5f) < 1.0e-3f,
-               juce::String::formatted ("Brit Crunch's CLEAN scene lowers the crunch channel's GAIN to 2.5 (%.2f)", p.ampSettingsForTests (0).gain * 10.0f));
+        p.getPresetManager().loadPreset ("Hard Rock Stack");
+        p.getPresetManager().selectScene (1);   // RIFF, VERSE, SOLO, JET
+        check (std::abs (p.ampSettingsForTests (0).gain * 10.0f - 3.8f) < 1.0e-3f,
+               juce::String::formatted ("Hard Rock Stack's VERSE scene lowers the crunch channel's GAIN to 3.8 (%.2f)", p.ampSettingsForTests (0).gain * 10.0f));
         p.getPresetManager().loadPreset ("Modern Rhythm");
         p.getPresetManager().selectScene (1);
         check (std::abs (p.ampSettingsForTests (0).mid * 10.0f - 6.0f) < 1.0e-3f,
@@ -6074,17 +6089,17 @@ namespace
         SwarmnessAudioProcessor p;
         auto& pm = p.getPresetManager();
         for (const auto& n : pm.getFavourites()) pm.setFavourite (n, false);
-        pm.setFavourite ("Brit Crunch", true);
+        pm.setFavourite ("Hard Rock Stack", true);
         pm.setFavourite ("Hive Collapse", true);
-        pm.setFavourite ("Brit Crunch", true);   // twice: still once
+        pm.setFavourite ("Hard Rock Stack", true);   // twice: still once
         SwarmnessAudioProcessor q;   // another instance reads the same file
         const auto favs = q.getPresetManager().getFavourites();
-        check (favs.size() == 2 && favs.contains ("Brit Crunch") && favs.contains ("Hive Collapse") && q.getPresetManager().isFavourite ("Hive Collapse"),
+        check (favs.size() == 2 && favs.contains ("Hard Rock Stack") && favs.contains ("Hive Collapse") && q.getPresetManager().isFavourite ("Hive Collapse"),
                "two favourites, stored once each, seen by another instance: " + favs.joinIntoString (", "));
         PresetManager::getPresetsDirectory().getChildFile ("favourites.txt").appendText ("No Such Preset\n");
         check (! pm.getFavourites().contains ("No Such Preset"), "a favourite that is not a preset (deleted, renamed) is not listed");
-        pm.setFavourite ("Brit Crunch", false);
-        check (! pm.isFavourite ("Brit Crunch") && pm.isFavourite ("Hive Collapse"), "un-starring removes just that one");
+        pm.setFavourite ("Hard Rock Stack", false);
+        check (! pm.isFavourite ("Hard Rock Stack") && pm.isFavourite ("Hive Collapse"), "un-starring removes just that one");
         pm.setFavourite ("Hive Collapse", false);
     }
 
@@ -6672,9 +6687,10 @@ namespace
             auto guitar = makeGuitar (sr, 96000);
             double lo = 1e9, hi = -1e9;
             SwarmnessAudioProcessor probe;
-            auto rigs = probe.getPresetManager().getFactoryPresetNames ("Classic - clean, crunch, lead");
-            rigs.addArray (probe.getPresetManager().getFactoryPresetNames ("Modern metal & core"));
-            check (rigs.size() >= 30, juce::String::formatted ("the rig presets are there (%d)", rigs.size()));
+            auto rigs = probe.getPresetManager().getFactoryPresetNames ("Heavy rhythm");
+            rigs.addArray (probe.getPresetManager().getFactoryPresetNames ("Leads"));
+            rigs.addArray (probe.getPresetManager().getFactoryPresetNames ("Clean & crunch"));
+            check (rigs.size() >= 20, juce::String::formatted ("the rig presets are there (%d)", rigs.size()));
             for (const auto& name : rigs)
             {
                 SwarmnessAudioProcessor p;
@@ -7782,6 +7798,72 @@ namespace
         check (std::abs (mean - 12.0) < 0.4, juce::String::formatted ("the next repeat lands on +12 (%.2f st): the glide is not fed back", mean));
         SwarmnessAudioProcessor q;
         check (q.getPresetManager().parameterIdsOf (Chain::pitch).contains (ParamIDs::trSlides[15]), "SLIDE belongs to HIVE");
+    }
+
+    void testFactoryLibrary()
+    {
+        std::printf ("\nThe factory library: every preset has a job of its own\n");
+        SwarmnessAudioProcessor p;
+        auto& pm = p.getPresetManager();
+        juce::StringArray incomplete, idle, silentScenes;
+        std::vector<std::pair<juce::String, std::vector<float>>> sounds;
+        std::vector<juce::RangedAudioParameter*> params;
+        for (auto* q : p.getParameters())
+            if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (q))
+                if (r->getParameterID() != ParamIDs::output)
+                    params.push_back (r);
+        auto state = [&] { std::vector<float> v; for (auto* r : params) v.push_back (r->getValue()); return v; };
+        auto differing = [] (const std::vector<float>& a, const std::vector<float>& b)
+        {
+            int n = 0;
+            for (size_t i = 0; i < a.size(); ++i) n += std::abs (a[i] - b[i]) > 0.02f ? 1 : 0;
+            return n;
+        };
+        auto on = [&] (const char* id) { return id != nullptr && p.getAPVTS().getRawParameterValue (id)->load() > 0.5f; };
+        for (const auto& c : pm.getFactoryCategories())
+        {
+            if (c == "Start here" || c.startsWith ("Effects only"))
+                continue;   // a tour of the others; copies without the rig
+            for (const auto& name : pm.getFactoryPresetNames (c))
+            {
+                pm.loadPreset (name);
+                sounds.push_back ({ name, state() });
+                // both stomps do something: a block, a hold, the output's freeze / stop / loop, a pitch pedal, AUTO
+                bool venom = on (ParamIDs::venomFreeze) || on (ParamIDs::venomOutFreeze) || on (ParamIDs::venomOutStop) || on (ParamIDs::venomLoop)
+                             || on (ParamIDs::venomDlHold) || on (ParamIDs::venomWgHold) || on (ParamIDs::venomSwDeep) || on (ParamIDs::linkOct1) || on (ParamIDs::linkOct2);
+                bool sting = on (ParamIDs::stingFreeze) || on (ParamIDs::stingOutFreeze) || on (ParamIDs::stingOutStop) || on (ParamIDs::stingLoop)
+                             || on (ParamIDs::stingDlHold) || on (ParamIDs::stingWgHold) || on (ParamIDs::stingSwDeep) || on (ParamIDs::stingShiftA) || on (ParamIDs::stingShiftB);
+                for (int b = 0; b < Chain::numBlocks; ++b)
+                {
+                    venom = venom || on (ParamIDs::venomBlock[b]);
+                    sting = sting || on (ParamIDs::stingBlock[b]);
+                }
+                const bool held = on (ParamIDs::atOn) && juce::roundToInt (p.getAPVTS().getRawParameterValue (ParamIDs::atRun)->load()) == 2;
+                if (! (venom || held)) idle.add (name + " / VENOM");
+                if (! (sting || held)) idle.add (name + " / STING");
+                const auto sceneA = state();
+                for (int k = 0; k < PresetManager::kScenes; ++k)
+                {
+                    if (pm.getSceneName (k).isEmpty()) { incomplete.add (name); break; }
+                    pm.selectScene (k);
+                    if (k > 0 && differing (sceneA, state()) == 0) silentScenes.add (name + " / " + pm.getSceneName (k));
+                }
+            }
+        }
+        check (sounds.size() >= 40 && incomplete.isEmpty(), juce::String::formatted ("%d sounds, each with four named scenes", (int) sounds.size())
+                                                             + (incomplete.isEmpty() ? juce::String() : ": not " + incomplete.joinIntoString (", ")));
+        check (idle.isEmpty(), "VENOM and STING do something in every one" + (idle.isEmpty() ? juce::String() : ": not in " + idle.joinIntoString (", ")));
+        check (silentScenes.isEmpty(), "every scene differs from scene A" + (silentScenes.isEmpty() ? juce::String() : ": not " + silentScenes.joinIntoString (", ")));
+        int closest = 1000;
+        juce::String pair;
+        for (size_t i = 0; i < sounds.size(); ++i)
+            for (size_t j = 0; j < i; ++j)
+                if (const int d = differing (sounds[i].second, sounds[j].second); d < closest)
+                {
+                    closest = d;
+                    pair = sounds[j].first + " / " + sounds[i].first;
+                }
+        check (closest >= 12, juce::String::formatted ("no two are variations of each other: the closest pair differs in %d settings (", closest) + pair + ")");
     }
 
     void testStartHere()
@@ -8900,6 +8982,7 @@ namespace
             { "HiveSlide", "hive slide", testHiveSlide },
             { "OutputLooper", "looper", testOutputLooper },
             { "StartHere", "starthere", testStartHere },
+            { "FactoryLibrary", "presets library", testFactoryLibrary },
             { "HiveGrit", "hive", testHiveGrit },
             { "HiveTrailsTiming", "hive", testHiveTrailsTiming },
             { "ChainOrder", "chain", testChainOrder },
@@ -9457,7 +9540,7 @@ int main (int argc, char** argv)
         auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
         if (argc >= 7 && juce::String (argv[6]) == "browser")   // the preset browser on its own (argv[7]: what is typed)
         {
-            p.getPresetManager().setFavourite ("Brit Crunch", true);
+            p.getPresetManager().setFavourite ("Hard Rock Stack", true);
             p.getPresetManager().setFavourite ("Hive Collapse", true);
             PresetBrowser b (p.getPresetManager());
             b.setSize (460, 470);

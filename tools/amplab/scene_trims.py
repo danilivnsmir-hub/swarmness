@@ -7,7 +7,7 @@ trims_lufs.py, rebuild, run again until nothing moves."""
 import sys, os, re, json, subprocess, numpy as np, soundfile as sf
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(__file__)); from lufs import lufs
-ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')); T = ROOT + '/build/SwarmnessTests_artefacts/Release/SwarmnessTests'
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')); T=os.environ.get('SWARMNESS_TESTS', ROOT+'/build/SwarmnessTests_artefacts/Release/SwarmnessTests')
 SRC = ROOT + '/Source/Preset/PresetManager.cpp'
 di = sys.argv[1]; apply = len(sys.argv) > 2
 out = os.path.join(os.environ.get('TMPDIR', '/tmp'), 'swarmness-scene-render'); os.makedirs(out, exist_ok=True)

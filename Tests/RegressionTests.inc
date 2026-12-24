@@ -373,11 +373,11 @@ void testRegressionState()
     {
         SwarmnessAudioProcessor p;
         p.getPresetManager().saveUserPreset ("Mine");
-        dir.getChildFile ("Mine.swpreset").moveFileTo (dir.getChildFile ("Killer Bee.swpreset"));
-        dir.getChildFile ("favourites.txt").replaceWithText ("Killer Bee\n");
+        dir.getChildFile ("Mine.swpreset").moveFileTo (dir.getChildFile ("Rust Bucket.swpreset"));
+        dir.getChildFile ("favourites.txt").replaceWithText ("Rust Bucket\n");
         SwarmnessAudioProcessor q;
-        check (q.getPresetManager().getUserPresetNames().contains ("Killer Bee (user)"), "a user preset hidden by a factory one's name is listed again");
-        check (q.getPresetManager().isFavourite ("Killer Bee (user)"), "... and keeps its star");
+        check (q.getPresetManager().getUserPresetNames().contains ("Rust Bucket (user)"), "a user preset hidden by a factory one's name is listed again");
+        check (q.getPresetManager().isFavourite ("Rust Bucket (user)"), "... and keeps its star");
         dir.getChildFile ("favourites.txt").deleteFile();
     }
     {   // damaged captures: refused, not read past their end

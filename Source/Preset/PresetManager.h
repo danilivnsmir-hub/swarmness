@@ -128,11 +128,7 @@ public:
 
 private:
 
-    void initialiseFactoryPresets();
-    // FactoryLibrary.cpp: the modern metal / tricks / ambient presets, the categories' order, the scenes
-    void addLibraryPresets();
-    void organiseFactoryPresets();
-    void defineFactoryScenes();
+    void initialiseFactoryPresets();   // FactoryLibrary.cpp
     void applyValues (const ValueMap& values, bool resetOthersToDefault);
     ValueMap captureValues() const;
 
@@ -154,10 +150,7 @@ private:
         // scenes: names, and for B..D what differs from scene A ("+output" = dB on top of A's VOLUME)
         std::array<juce::String, kScenes> sceneNames {};
         std::array<ValueMap, kScenes> sceneOverrides {};
-        bool library = false;   // from FactoryLibrary.cpp (listed early in their category)
     };
-    /** Gives a factory preset its scenes: { name, overrides } for A..D (A's overrides are ignored). */
-    void addFactoryScenes (const juce::String& preset, std::initializer_list<std::pair<juce::String, ValueMap>> scenesAtoD);
     void applyFactoryScenes (const FactoryPreset&);
     std::vector<FactoryPreset> factoryPresets;
     // Guarded by 'lock': the host may restore state from a non-message thread.

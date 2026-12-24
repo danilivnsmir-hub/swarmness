@@ -41,7 +41,7 @@ Thirteen blocks in one chain. Drag the tiles to change their order.
 | **HAUNT** | delay: digital, tape, analog, reverse |
 | **CRYPT** | reverb: room, plate, hall, spring, shimmer, your own IR |
 
-Plus a looper, a tuner, four scenes per preset, four footswitches, MIDI learn and about a hundred presets.
+Plus a looper, a tuner, four scenes per preset, four footswitches, MIDI learn and 50 presets.
 
 ## Install
 

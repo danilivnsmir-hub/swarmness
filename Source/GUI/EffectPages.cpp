@@ -319,7 +319,7 @@ SmokePage::SmokePage (SwarmnessAudioProcessor& p)
                                 "jump an octave up, chords ring. LOGIC: a square wave with an octave below (FUZZ = how much of it), one note at a time");
     MidiLearnable::tag (circuitSelector, fuzzCircuit);
     howlKnob .attach (state, fuzzHowl,  "HOWL: the fuzz feeds itself and sings on its own - under a dying note at first, higher up all the time between the notes; "
-                                        "playing pushes it aside. FUZZ raises its pitch, GATE lowers it, SAG bends it with your picking. "
+                                        "playing pushes it aside. FUZZ raises its pitch, GATE lowers it, SAG bends it with your picking (it sinks as the note dies). "
                                         "It sounds while you do not play: switch SMOKE off (or put it on VENOM) to stop it");
     voiceSelector.setTooltip ("VOICE: DOWN = doom low-mids and full bottom, MID = jumbo fuzz, UP = tight, screaming upper mids");
     MidiLearnable::tag (voiceSelector, fuzzVoice);
