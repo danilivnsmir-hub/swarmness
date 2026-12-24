@@ -2,6 +2,7 @@
 
 #include "DSPUtils.h"
 #include "LivePitchShifter.h"
+#include "CrushSteps.h"
 #include <array>
 
 /**
@@ -23,6 +24,7 @@ public:
         configure (rateHz, bits, bandHz, aliasing);
         holdPhase = 1.0f;
         held = { 0.0f, 0.0f };
+        for (auto& s : steps) s.prepare (sr);
     }
 
     void configure (float targetRateHz, float bitDepth, float bandLimitHz, bool withAliasing = true) noexcept
@@ -62,8 +64,9 @@ public:
                 continue;
             }
             const float x = preLp[(size_t) ch].process (in);
+            steps[(size_t) ch].follow (x);
             if (sample)
-                held[(size_t) ch] = std::round (x * quant) / quant;
+                held[(size_t) ch] = steps[(size_t) ch].quantise (x, 1.0f / quant);
             frame[ch] = postLp[(size_t) ch].process (held[(size_t) ch]);
         }
     }
@@ -74,6 +77,7 @@ private:
     float holdStep = 0.5f, holdPhase = 1.0f, quant = 2048.0f;
     bool aliasing = true;
     std::array<float, 2> held {};
+    std::array<CrushSteps, 2> steps;
     std::array<swarm::SVF, 2> preLp, postLp;
     std::array<std::array<swarm::SVF, 4>, 2> steepLp;
 };

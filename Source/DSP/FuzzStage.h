@@ -6,6 +6,7 @@
 #include <cstring>
 #include "NoiseGate.h"
 #include "FuzzCircuits.h"
+#include "CrushSteps.h"
 
 /**
  * SMOKE: a fuzz with five circuits (CIRCUIT: JUMBO, described here, and the ones in FuzzCircuits.h),
@@ -137,6 +138,7 @@ public:
         for (auto& d : dc) d.reset();
         crushCount = {};
         crushHeld = {};
+        for (auto& c : crushSteps) c.prepare (sampleRate);
         for (auto& d : preDc) d.reset();
         for (auto* bank : { &preHp, &preBoost, &scoopBell, &thump, &fizzLp, &loadLp, &loadBell })
             for (auto& f : *bank) f.reset();
@@ -428,10 +430,11 @@ public:
 
                     if (quantum > 0.0f)
                     {
+                        crushSteps[(size_t) c].follow (x);
                         if (++crushCount[(size_t) c] >= holdN)
                         {
                             crushCount[(size_t) c] = 0;
-                            crushHeld[(size_t) c] = std::round (x / quantum) * quantum;
+                            crushHeld[(size_t) c] = crushSteps[(size_t) c].quantise (x, quantum);
                         }
                         x = crushHeld[(size_t) c];
                     }
@@ -579,5 +582,6 @@ private:
     NoiseGate inputGate;
     std::array<int, kMaxChannels> crushCount {};
     std::array<float, kMaxChannels> crushHeld {};
+    std::array<CrushSteps, kMaxChannels> crushSteps;
     float envAttack = 0.1f, envRelease = 0.001f, lp1Coeff = 0.9f, lp2Coeff = 0.9f, octHpCoeff = 0.99f, tiltCoeff = 0.9f;
 };

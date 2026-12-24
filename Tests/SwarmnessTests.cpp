@@ -1068,6 +1068,66 @@ namespace
                juce::String::formatted ("slices %.3f, edges %.3f (HOLD %.3f; the second repeat at %.3f s)", loud, quiet, heldLevel, from / sr));
     }
 
+    void testCrushTail()
+    {
+        std::printf ("\nCRUSH on a dying note: it fades as it is, no chirp when only a few steps are left (SMOKE, SHIFT, HIVE)\n");
+        const double sr = 48000.0;
+        juce::AudioBuffer<float> note (2, (int) (6.0 * sr));
+        for (int i = 0; i < note.getNumSamples(); ++i)
+        {
+            const double t = i / sr, w = juce::MathConstants<double>::twoPi * 110.0 * t;
+            const float v = (float) (0.3 * std::exp (-1.6 * t) * (std::sin (w) + 0.4 * std::sin (2.0 * w) * std::exp (-t) + 0.2 * std::sin (3.0 * w) * std::exp (-2.0 * t)));
+            note.setSample (0, i, v);
+            note.setSample (1, i, v);
+        }
+        using Set = std::vector<std::pair<const char*, float>>;
+        const std::pair<const char*, Set> blocks[] {
+            { "SMOKE", { { ParamIDs::fuzzOn, 1.0f }, { ParamIDs::fuzz, 40.0f } } },
+            { "SHIFT", { { ParamIDs::shOn, 1.0f }, { ParamIDs::shiftA, -12.0f }, { ParamIDs::stingMix, 100.0f } } },
+            { "HIVE",  { { ParamIDs::rbOn, 1.0f }, { ParamIDs::rbRaw, 0.0f }, { ParamIDs::rbMix, 100.0f }, { ParamIDs::rbMagic, 0.0f } } } };
+        const char* const knobs[] { ParamIDs::fuzzCrush, ParamIDs::shCrush, ParamIDs::hvCrush };
+        for (int b = 0; b < 3; ++b)
+            for (float crush : { 30.0f, 60.0f, 100.0f })
+            {
+                auto play = [&] (float amount)
+                {
+                    SwarmnessAudioProcessor p;
+                    resetToInit (p);
+                    for (const auto& [id, v] : blocks[b].second) setParam (p, id, v);
+                    setParam (p, knobs[b], amount);
+                    return render (p, note, sr, 256);
+                };
+                // brightness: how much the signal moves from sample to sample against its level
+                auto bright = [&] (const juce::AudioBuffer<float>& buf, double t, double& level)
+                {
+                    const int from = (int) (t * sr), n = 4800;
+                    double d = 0.0, e = 1.0e-30;
+                    for (int i = from; i < from + n; ++i)
+                    {
+                        const double x = buf.getSample (0, i), y = buf.getSample (0, i - 1);
+                        d += (x - y) * (x - y);
+                        e += x * x;
+                    }
+                    level = 10.0 * std::log10 (e / n);
+                    return std::sqrt (d / e);
+                };
+                const auto out = play (crush), plain = play (0.0f);
+                double before = 0.0, worst = 0.0, last = 0.0, plainLast = 0.0;
+                for (double t = 0.5; t < 5.8; t += 0.1)
+                {
+                    double level = 0.0, plainLevel = 0.0;
+                    const double now = bright (out, t, level), without = bright (plain, t, plainLevel);
+                    if (t < 1.0) before = juce::jmax (before, now);
+                    if (plainLevel > -80.0) plainLast = t;
+                    if (level < -80.0) continue;
+                    last = t;
+                    if (t >= 1.0) worst = juce::jmax (worst, now / juce::jmax (before, without));   // (the block's own tail aside)
+                }
+                check (worst < 1.8 && last > plainLast - 0.35, juce::String::formatted ("%s CRUSH %.0f: the tail gets %.1f times as bright as the note, heard for %.1f s (without: %.1f s)",
+                                                                    blocks[b].first, crush, worst, last, plainLast));
+            }
+    }
+
     void testCrushAndRing()
     {
         std::printf ("\nSMOKE CRUSH and SWARM RING\n");
@@ -8917,6 +8977,7 @@ namespace
             { "Wings", "wings", testWings },
             { "Stomps", "stomps", testStomps },
             { "CrushAndRing", "tricks", testCrushAndRing },
+            { "CrushTail", "tricks smoke shift hive", testCrushTail },
             { "Stutter", "stutter", testStutter },
             { "Licence", "licence", testLicence },
             { "ProgramChange", "program", testProgramChange },
