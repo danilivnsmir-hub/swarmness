@@ -446,6 +446,15 @@ namespace ParamIDs
     // OUTPUT / GLOBAL
     inline constexpr const char* input       = "input";        // input sensitivity (compensated at the output)
     inline constexpr const char* output      = "output";
+    // AUTO: a step pattern that presses the footswitches
+    inline constexpr const char* atOn        = "atOn";
+    inline constexpr const char* atRun       = "atRun";        // ALWAYS / PICK / HOLD
+    inline constexpr const char* atSteps     = "atSteps";
+    inline constexpr const char* atDiv       = "atDiv";        // a step's length
+    inline constexpr const char* atSync      = "atSync";       // the host's tempo (off, or a host without one: TEMPO)
+    inline constexpr const char* atTempo     = "atTempo";
+    inline constexpr const char* atStep[]    { "atS1", "atS2", "atS3", "atS4", "atS5", "atS6", "atS7", "atS8",      // bits: SHIFT A, SHIFT B, VENOM, STING
+                                               "atS9", "atS10", "atS11", "atS12", "atS13", "atS14", "atS15", "atS16" };
     inline constexpr const char* switchMode  = "switchMode";   // footswitch behaviour: momentary / latch
     inline constexpr const char* scene       = "scene";        // current scene A..D of the preset
     inline constexpr const char* bypass      = "bypass";
@@ -463,6 +472,7 @@ namespace ParamChoices
 {
     inline const juce::StringArray switchModes { "Momentary", "Latch" };
     inline const juce::StringArray scenes      { "A", "B", "C", "D" };
+    inline const juce::StringArray autoRuns    { "Always", "Pick", "Hold" };
     inline const juce::StringArray fuzzVoices  { "Down", "Mid", "Up" };
     // (1.3 appended five types; the selector shows them in its own order)
     inline const juce::StringArray reverbTypes { "Room", "Plate", "Hall", "Abyss", "IR", "Spring", "Chamber", "Bloom", "Reverse", "Gated" };

@@ -698,6 +698,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         hiveMore->addChild (std::make_unique<juce::AudioParameterBool> (pid (trSlides[k]), "Hive Step " + juce::String (k + 1) + " Slide", false,
                                                                         juce::AudioParameterBoolAttributes().withAutomatable (false)));
 
+    // AUTO (0.2.3, appended): the pattern that presses the footswitches. Out of the box: SHIFT A on every second step
+    auto autoPattern = std::make_unique<Group> ("autoPattern", "Auto", "|");
+    autoPattern->addChild (toggle (atOn, "Auto On", false));
+    autoPattern->addChild (std::make_unique<juce::AudioParameterChoice> (pid (atRun), "Auto Run", ParamChoices::autoRuns, 0));
+    autoPattern->addChild (std::make_unique<juce::AudioParameterInt> (pid (atSteps), "Auto Steps", 1, 16, 8));
+    autoPattern->addChild (std::make_unique<juce::AudioParameterChoice> (pid (atDiv), "Auto Step Length", ParamChoices::divisions, 3));
+    autoPattern->addChild (toggle (atSync, "Auto Sync", true));
+    autoPattern->addChild (std::make_unique<juce::AudioParameterFloat> (pid (atTempo), "Auto Tempo",
+        juce::NormalisableRange<float> (40.0f, 240.0f, 1.0f), 120.0f,
+        Attr().withLabel ("BPM").withStringFromValueFunction ([] (float v, int) { return juce::String (juce::roundToInt (v)) + " BPM"; })));
+    for (int k = 0; k < 16; ++k)
+        autoPattern->addChild (std::make_unique<juce::AudioParameterInt> (pid (atStep[k]), "Auto Step " + juce::String (k + 1), 0, 15, k % 2 == 0 ? 1 : 0,
+                                                                          juce::AudioParameterIntAttributes().withAutomatable (false)));
+
     layout.add (std::move (shift), std::move (hive), std::move (swarm), std::move (fz), std::move (flow),
                 std::move (comb), std::move (carve), std::move (crypt), std::move (amp), std::move (cab), std::move (drv), std::move (chain), std::move (out),
                 std::move (honey), std::move (drvCh), std::move (wings), std::move (cryptFz), std::move (stomps), std::move (hvSt),
@@ -705,6 +719,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
                 std::move (swarmEngine), std::move (wingsEngine), std::move (engineStomps),
                 std::move (cabMore), std::move (rigMix), std::move (ampB), std::move (cabB), std::move (ampChannels), std::move (carveMore),
                 std::move (cryptTails), std::move (hauntTails), std::move (outTails), std::move (shiftSync), std::move (shiftGrit), std::move (trailsNotes), std::move (hiveScale), std::move (hiveGrit),
-                std::move (hiveMore), std::move (outLooper));
+                std::move (hiveMore), std::move (outLooper), std::move (autoPattern));
     return layout;
 }

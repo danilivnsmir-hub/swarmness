@@ -1142,6 +1142,213 @@ namespace
         check (p.getPresetManager().getCurrentPresetName() == names[last], "the last number of the list loads its preset (" + names[last] + ")");
     }
 
+    //==============================================================================
+    /** AUTO on a dry guitar with SHIFT's switches: the pattern, eight steps of an eighth at 120 BPM (12000 samples). */
+    void setAutoPattern (SwarmnessAudioProcessor& p, int run, std::initializer_list<int> steps)
+    {
+        setParam (p, ParamIDs::atOn, 1.0f);
+        setParam (p, ParamIDs::atRun, (float) run);
+        setParam (p, ParamIDs::atSteps, (float) steps.size());
+        setParam (p, ParamIDs::atDiv, 3.0f);
+        setParam (p, ParamIDs::atTempo, 120.0f);
+        int k = 0;
+        for (int s : steps)
+            setParam (p, ParamIDs::atStep[k++], (float) s);
+    }
+
+    /** Plays `in`; before each block `press` may move the footswitches. */
+    juce::AudioBuffer<float> playThrough (SwarmnessAudioProcessor& p, const juce::AudioBuffer<float>& in, double sr, int blockSize,
+                                          const std::function<void (int)>& press = {}, int maxBlock = 0)
+    {
+        p.prepareToPlay (sr, maxBlock > 0 ? maxBlock : blockSize);
+        juce::AudioBuffer<float> out (in);
+        juce::MidiBuffer midi;
+        for (int i = 0; i < in.getNumSamples(); i += blockSize)
+        {
+            if (press) press (i);
+            const int n = juce::jmin (blockSize, in.getNumSamples() - i);
+            juce::AudioBuffer<float> b (out.getArrayOfWritePointers(), 2, i, n);
+            p.processBlock (b, midi);
+        }
+        return out;
+    }
+
+    float worstDifference (const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b)
+    {
+        float worst = 0.0f;
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < a.getNumSamples(); ++i)
+                worst = juce::jmax (worst, std::abs (a.getSample (ch, i) - b.getSample (ch, i)));
+        return worst;
+    }
+
+    void testFootswitchPattern()
+    {
+        std::printf ("\nAUTO: a pattern presses the footswitches\n");
+        const double sr = 48000.0;
+        const auto guitar = makeGuitar (sr, (int) (4.0 * sr));
+        const float* x[] { guitar.getReadPointer (0), guitar.getReadPointer (1) };
+
+        // the steps start on the same samples whatever the block size
+        auto trace = [&] (FootswitchPattern::Settings s, int blockSize)
+        {
+            FootswitchPattern pat;
+            pat.prepare (sr);
+            std::vector<int> steps;
+            for (int i = 0; i < guitar.getNumSamples(); i += blockSize)
+                for (int done = 0, n = juce::jmin (blockSize, guitar.getNumSamples() - i); done < n;)
+                {
+                    const float* at[] { x[0] + i + done, x[1] + i + done };
+                    const int len = pat.advance (s, at, 2, n - done);
+                    if (len < 1 || len > n - done) { check (false, "a slice lies inside the block"); return steps; }
+                    steps.insert (steps.end(), (size_t) len, pat.step());
+                    done += len;
+                }
+            return steps;
+        };
+        FootswitchPattern::Settings s;
+        s.on = true;
+        s.stepSamples = 5333.3333;
+        s.numSteps = 5;
+        for (int run : { (int) FootswitchPattern::always, (int) FootswitchPattern::onPick })
+        {
+            s.run = run;
+            const auto one = trace (s, 1), odd = trace (s, 37), big = trace (s, 4096);
+            check (one == odd && one == big && one.size() == (size_t) guitar.getNumSamples(),
+                   juce::String (run == 0 ? "ALWAYS" : "PICK") + ": the same steps on the same samples in blocks of 1, 37 and 4096");
+            if (run == 0)
+                check (one[5333] == 0 && one[5334] == 1 && one[(size_t) (5333.3333 * 5.0) + 2] == 0, "...a step is as long as it should be, and the pattern comes round");
+        }
+        // PICK: a pluck every half second; three steps of 100 ms, then it waits for the next one
+        s.run = FootswitchPattern::onPick;
+        s.stepSamples = 4800.0;
+        s.numSteps = 3;
+        const auto picked = trace (s, 256);
+        int starts = 0, late = 0;
+        for (size_t i = 1; i < picked.size(); ++i)
+            if (picked[i] == 0 && picked[i - 1] != 0)
+            {
+                ++starts;
+                late = juce::jmax (late, (int) (i % 24000));
+            }
+        check (starts + (picked[0] == 0 ? 1 : 0) == 8, "PICK: one pass per pluck (" + juce::String (starts) + " more after the first, 8 plucks)");
+        check (late < 240, "...it starts within 5 ms of the pluck (" + juce::String (late) + " samples)");
+        check (picked[23000] == -1, "...and stops after its last step");
+
+        // the sound: exactly what a foot on the switches would do, at every step's first sample
+        for (auto [name, steps] : { std::pair<const char*, std::vector<int>> { "SHIFT A / B", { 1, 0, 2, 3 } }, { "VENOM / STING", { 4, 0, 8, 1 } } })
+        {
+            auto setUp = [&] (SwarmnessAudioProcessor& p)
+            {
+                resetToInit (p);
+                setParam (p, ParamIDs::shiftA, 12.0f);
+                setParam (p, ParamIDs::shiftB, -5.0f);
+                setParam (p, ParamIDs::stingBlock[Chain::smoke], 1.0f);
+            };
+            SwarmnessAudioProcessor foot, pattern;
+            setUp (foot);
+            setUp (pattern);
+            setAutoPattern (pattern, 0, { steps[0], steps[1], steps[2], steps[3] });
+            const auto byFoot = playThrough (foot, guitar, sr, 480, [&, st = steps] (int i)
+            {
+                const int m = st[(size_t) ((i / 12000) % 4)];
+                setParam (foot, ParamIDs::oct1, (m & 1) != 0 ? 1.0f : 0.0f);
+                setParam (foot, ParamIDs::oct2, (m & 2) != 0 ? 1.0f : 0.0f);
+                setParam (foot, ParamIDs::magicHold, (m & 4) != 0 ? 1.0f : 0.0f);
+                setParam (foot, ParamIDs::stingHold, (m & 8) != 0 ? 1.0f : 0.0f);
+            });
+            const auto byPattern = playThrough (pattern, guitar, sr, 480);
+            SwarmnessAudioProcessor still;
+            setUp (still);
+            const auto plain = playThrough (still, guitar, sr, 480);
+            check (worstDifference (byFoot, plain) > 0.01f, juce::String (name) + ": the switches change the sound");
+            check (worstDifference (byFoot, byPattern) < 1.0e-6f, "...and AUTO sounds exactly like a foot (off by "
+                                                                      + juce::String (worstDifference (byFoot, byPattern), 7) + ")");
+            // larger blocks than a step
+            SwarmnessAudioProcessor coarse;
+            setUp (coarse);
+            setAutoPattern (coarse, 0, { steps[0], steps[1], steps[2], steps[3] });
+            check (allFinite (playThrough (coarse, guitar, sr, 16384, {}, 4096)), "...finite in blocks longer than a step");
+        }
+
+        // the song: it follows the bar
+        {
+            struct Song : juce::AudioPlayHead
+            {
+                double ppq = 0.0;
+                bool playing = true;
+                juce::Optional<PositionInfo> getPosition() const override
+                {
+                    PositionInfo i;
+                    i.setBpm (90.0);
+                    i.setPpqPosition (ppq);
+                    i.setIsPlaying (playing);
+                    return i;
+                }
+            } song;
+            SwarmnessAudioProcessor p;
+            resetToInit (p);
+            setAutoPattern (p, 0, { 0, 1, 0, 2 });
+            p.setPlayHead (&song);
+            p.prepareToPlay (sr, 256);
+            juce::MidiBuffer midi;
+            bool right = true;
+            for (double ppq : { 0.51, 1.01, 1.51, 2.51, 9.6 })
+            {
+                song.ppq = ppq;
+                juce::AudioBuffer<float> b (2, 256);
+                b.clear();
+                p.processBlock (b, midi);
+                right = right && p.getMeters().autoStep.load() == (int) std::floor (ppq * 2.0) % 4;
+            }
+            check (right, "with the host playing the step is where the song is");
+            p.setPlayHead (nullptr);
+        }
+
+        // HOLD: a held switch plays the pattern instead of itself
+        {
+            SwarmnessAudioProcessor p;
+            resetToInit (p);
+            setAutoPattern (p, 2, { 2, 0 });
+            int before = 99, first = 99, second = 99, after = 99;
+            playThrough (p, guitar, sr, 480, [&] (int i)
+            {
+                if (i == 4800) before = p.getMeters().autoPressed.load();
+                if (i == 4800) setParam (p, ParamIDs::oct1, 1.0f);
+                if (i == 9600) first = p.getMeters().autoPressed.load();
+                if (i == 24000) second = p.getMeters().autoPressed.load();
+                if (i == 24000) setParam (p, ParamIDs::oct1, 0.0f);
+                if (i == 28800) after = p.getMeters().autoPressed.load();
+            });
+            check (before == 0 && first == 2 && second == 0 && after == 0, "HOLD: runs from its first step while a switch is held");
+
+            SwarmnessAudioProcessor silent, none;
+            for (auto* q : { &silent, &none })
+                resetToInit (*q);
+            setAutoPattern (silent, 2, { 0, 0 });
+            setParam (silent, ParamIDs::shiftA, 12.0f);
+            const auto held = playThrough (silent, guitar, sr, 480, [&] (int i) { if (i == 0) setParam (silent, ParamIDs::oct1, 1.0f); });
+            check (worstDifference (held, playThrough (none, guitar, sr, 480)) < 1.0e-6f, "...the switch itself does not sound, only the steps do");
+        }
+
+        // bypassed it stays out; LOOP's button is only ever pressed by a foot
+        {
+            SwarmnessAudioProcessor p, plain;
+            for (auto* q : { &p, &plain })
+            {
+                resetToInit (*q);
+                setParam (*q, ParamIDs::bypass, 1.0f);
+            }
+            setAutoPattern (p, 0, { 1, 4 });
+            check (worstDifference (playThrough (p, guitar, sr, 480), playThrough (plain, guitar, sr, 480)) == 0.0f, "bypassed: AUTO presses nothing");
+            setParam (p, ParamIDs::bypass, 0.0f);
+            setParam (p, ParamIDs::venomLoop, 1.0f);
+            int state = 0, pressed = 0;
+            playThrough (p, guitar, sr, 480, [&] (int) { state = juce::jmax (state, p.getMeters().loopState.load()); pressed |= p.getMeters().autoPressed.load(); });
+            check (state == 0 && pressed == 5, "VENOM wired to LOOP: the pattern does not record");
+        }
+    }
+
     /** What LEARN sets INPUT to after hearing `in` (from +3 dB, to see that it leaves INPUT alone when it should). */
     float learnedInputDb (const juce::AudioBuffer<float>& in, double sr, int blockSize)
     {
@@ -8486,6 +8693,7 @@ namespace
             { "Licence", "licence", testLicence },
             { "ProgramChange", "program", testProgramChange },
             { "InputLearn", "learn", testInputLearn },
+            { "FootswitchPattern", "auto", testFootswitchPattern },
             { "BlockCopy", "copy", testBlockCopy },
             { "OutputLimiter", "limiter", testOutputLimiter },
             { "OutputHold", "hold", testOutputHold },

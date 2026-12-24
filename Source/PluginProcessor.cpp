@@ -98,6 +98,10 @@ SwarmnessAudioProcessor::SwarmnessAudioProcessor()
     for (size_t k = 0; k < p.trSlides.size(); ++k)
         p.trSlides[k] = get (id::trSlides[k]);
     p.hvQueen = get (id::hvQueen); p.hvSpiral = get (id::hvSpiral);
+    p.atOn = get (id::atOn); p.atRun = get (id::atRun); p.atSteps = get (id::atSteps); p.atDiv = get (id::atDiv);
+    p.atSync = get (id::atSync); p.atTempo = get (id::atTempo);
+    for (size_t k = 0; k < p.atStep.size(); ++k)
+        p.atStep[k] = get (id::atStep[k]);
     p.outLoop = get (id::outLoop); p.venomLoop = get (id::venomLoop); p.stingLoop = get (id::stingLoop);
     p.revEarly = get (id::revEarly);     p.revDiffusion = get (id::revDiffusion); p.revBass = get (id::revBass);
     p.revWidth = get (id::revWidth);     p.revShimmer = get (id::revShimmer);   p.revShimmerPitch = get (id::revShimmerPitch);
@@ -329,6 +333,7 @@ void SwarmnessAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBl
     int latency = 0;
     for (int b = 0; b < Chain::numBlocks; ++b)
         latency += blockLatency (b);
+    autoPattern.prepare (sampleRate);
     inputGate.prepare (sampleRate, maxBlockSize, 0.001);
     latency += inputGate.lookaheadSamples();   // the GATE after INPUT looks ahead too
     dryDelay.setMaximumDelayInSamples (latency + 8);
@@ -397,6 +402,7 @@ void SwarmnessAudioProcessor::reset()
         for (auto& d : split)
             d.reset();
     dryDelay.reset();
+    autoPattern.reset();
     inputGate.reset();
     doubler.reset();
     limiter.reset();
@@ -443,20 +449,64 @@ void SwarmnessAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
         else if (mode == InputSource::right) buffer.copyFrom (0, 0, buffer, 1, 0, numSamples);
     }
 
-    // Hosts may occasionally exceed the announced block size: process in safe chunks.
-    if (numSamples > maxBlockSize)
+    // Played in slices: hosts may exceed the announced block size, and AUTO's steps start on their exact sample
+    const auto start = readTransport (0);
+    const auto press = readPattern (start);
+    for (int done = 0; done < numSamples;)
     {
-        for (int start = 0; start < numSamples; start += maxBlockSize)
-        {
-            const juce::ScopedValueSetter<int> offset (chunkStart, start, 0);
-            const int n = juce::jmin (maxBlockSize, numSamples - start);
-            juce::AudioBuffer<float> sub (buffer.getArrayOfWritePointers(), buffer.getNumChannels(), start, n);
-            juce::MidiBuffer dummy;
-            processBlock (sub, dummy);
-        }
-        return;
+        int n = juce::jmin (maxBlockSize, numSamples - done);
+        auto now = press;
+        if (now.songStep.has_value())
+            *now.songStep += (double) done / now.stepSamples;
+        const float* at[2] { buffer.getReadPointer (0, done), buffer.getReadPointer (numChannels - 1, done) };
+        n = autoPattern.advance (now, at, numChannels, n);
+        juce::AudioBuffer<float> slice (buffer.getArrayOfWritePointers(), buffer.getNumChannels(), done, n);
+        processSlice (slice, readTransport (done));
+        done += n;
     }
+    meters.autoStep.store (autoPattern.step(), std::memory_order_relaxed);
+    meters.autoPressed.store (autoPattern.pressed(), std::memory_order_relaxed);
+}
 
+SwarmnessAudioProcessor::Transport SwarmnessAudioProcessor::readTransport (int offset) const
+{
+    Transport t;
+    if (auto* ph = getPlayHead())
+        if (auto pos = ph->getPosition())
+        {
+            t.hasTempo = pos->getBpm().hasValue();
+            t.bpm = juce::jlimit (20.0, 400.0, pos->getBpm().orFallback (120.0));
+            if (pos->getIsPlaying())
+                if (auto q = pos->getPpqPosition())
+                    t.ppq = *q + (double) offset / currentSampleRate * t.bpm / 60.0;
+        }
+    return t;
+}
+
+FootswitchPattern::Settings SwarmnessAudioProcessor::readPattern (const Transport& transport) const
+{
+    FootswitchPattern::Settings s;
+    s.on = on (p.atOn) && ! on (p.bypass);   // bypassed, the footswitches are the player's alone
+    if (! s.on)
+        return s;
+    s.run = (int) p.atRun->load();
+    s.numSteps = (int) p.atSteps->load();
+    for (size_t k = 0; k < p.atStep.size(); ++k)
+        s.steps[k] = (int) p.atStep[k]->load();
+    s.held = on (p.oct1) || on (p.oct2) || on (p.magicHold) || on (p.stingHold);
+    const bool song = on (p.atSync) && transport.hasTempo;
+    const double beats = ParamChoices::divisionInBeats ((int) p.atDiv->load());
+    s.stepSamples = beats * 60.0 / (song ? transport.bpm : (double) p.atTempo->load()) * currentSampleRate;
+    if (song && transport.ppq.has_value())
+        s.songStep = *transport.ppq / beats;
+    return s;
+}
+
+/** One slice of the block (at most maxBlockSize): the whole chain. */
+void SwarmnessAudioProcessor::processSlice (juce::AudioBuffer<float>& buffer, const Transport& transport)
+{
+    const int numChannels = juce::jmin (buffer.getNumChannels(), 2);
+    const int numSamples  = buffer.getNumSamples();
     auto* const* audio = buffer.getArrayOfWritePointers();
     tunerTap.push (audio, numChannels, numSamples);   // the raw guitar, while the tuner is open
 
@@ -471,17 +521,6 @@ void SwarmnessAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
             dst[i] = dryDelay.popSample (ch);
         }
     }
-
-    // Host tempo / position (for the tempo-synced HIVE repeats and WINGS gate)
-    struct { double bpm = 120.0; std::optional<double> ppq; } transport;
-    if (auto* ph = getPlayHead())
-        if (auto pos = ph->getPosition())
-        {
-            transport.bpm = juce::jlimit (20.0, 400.0, pos->getBpm().orFallback (120.0));
-            if (pos->getIsPlaying())
-                if (auto q = pos->getPpqPosition())
-                    transport.ppq = *q + (double) chunkStart / currentSampleRate * transport.bpm / 60.0;
-        }
 
     // ---- INPUT gain (how hard everything after it is hit). A NaN / Inf from the host never gets in:
     // once inside a feedback loop (CRYPT, the HIVE trails, the AMP) it would silence the plug-in. Nor does a sample
@@ -532,11 +571,15 @@ void SwarmnessAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     BlockContext ctx;
     ctx.bpm = transport.bpm;
     ctx.ppq = transport.ppq;
-    ctx.magicHeld = on (p.magicHold);
-    ctx.stingHeld = on (p.stingHold);
+    // AUTO presses them too; with HOLD it plays its steps in place of the switch that is held
+    const int pressed = autoPattern.pressed();
+    const bool byFoot = ! autoPattern.replacesFoot();
+    const bool magicByFoot = on (p.magicHold), stingByFoot = on (p.stingHold);
+    ctx.magicHeld = (byFoot && magicByFoot) || (pressed & FootswitchPattern::venom) != 0;
+    ctx.stingHeld = (byFoot && stingByFoot) || (pressed & FootswitchPattern::sting) != 0;
     // LINK mini switches: the VENOM / STING stomps can drag the octaves in with them.
-    ctx.oct1Held = on (p.oct1) || (ctx.magicHeld && on (p.linkOct1)) || (ctx.stingHeld && on (p.stingShiftA));
-    ctx.oct2Held = on (p.oct2) || (ctx.magicHeld && on (p.linkOct2)) || (ctx.stingHeld && on (p.stingShiftB));
+    ctx.oct1Held = (byFoot && on (p.oct1)) || (pressed & FootswitchPattern::shiftA) != 0 || (ctx.magicHeld && on (p.linkOct1)) || (ctx.stingHeld && on (p.stingShiftA));
+    ctx.oct2Held = (byFoot && on (p.oct2)) || (pressed & FootswitchPattern::shiftB) != 0 || (ctx.magicHeld && on (p.linkOct2)) || (ctx.stingHeld && on (p.stingShiftB));
     // what the stomps do to the blocks while held: On engages, Off disengages (Off wins when both say something)
     auto action = [] (const std::atomic<float>* a) { return a == nullptr ? 0 : (int) a->load(); };
     auto forceOf = [&] (int venomAction, int stingAction)
@@ -654,15 +697,15 @@ void SwarmnessAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     meters.delayLevel.store (juce::jmax (meters.delayLevel.load (std::memory_order_relaxed), haunt.getWetLevel()), std::memory_order_relaxed);
 
     // ---- LOOP: the looper at the end of the chain, before VOLUME (it follows VOLUME; switching blocks, scenes or the plug-in
-    // off does not touch it). Its button, or VENOM / STING wired to it: held in MOMENTARY, each press in LATCH. It closes on
+    // off does not touch it; nor does AUTO). Its button, or VENOM / STING wired to it: held in MOMENTARY, each press in LATCH. It closes on
     // a whole number of HIVE's steps while HIVE's repeats sound
     {
         const bool momentary = apvts.getRawParameterValue (ParamIDs::switchMode)->load() < 0.5f;
         const double snap = hive.getStepSamples();
         bool down = on (p.outLoop);
         bool latchedPress = false;
-        for (auto [wired, held, was] : { std::tuple<bool, bool, bool*> { on (p.venomLoop), ctx.magicHeld, &loopMagicWas },
-                                         std::tuple<bool, bool, bool*> { on (p.stingLoop), ctx.stingHeld, &loopStingWas } })
+        for (auto [wired, held, was] : { std::tuple<bool, bool, bool*> { on (p.venomLoop), magicByFoot, &loopMagicWas },
+                                         std::tuple<bool, bool, bool*> { on (p.stingLoop), stingByFoot, &loopStingWas } })
         {
             if (wired && momentary)                 down = down || held;
             else if (wired && held != *was)         latchedPress = true;

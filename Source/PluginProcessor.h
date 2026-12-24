@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "Parameters.h"
+#include "DSP/FootswitchPattern.h"
 #include "DSP/InputLearn.h"
 #include "DSP/OutputLimiter.h"
 #include "DSP/DoubleTracker.h"
@@ -89,6 +90,8 @@ public:
         std::atomic<int>   loopState { 0 };              // LOOP: OutputLooper::State
         std::atomic<float> loopPosition { 0.0f };        // LOOP: where it is, 0..1
         std::atomic<float> loopSeconds { 0.0f };         // LOOP: recorded so far / its length
+        std::atomic<int>   autoStep { -1 };              // AUTO's step now playing (-1 = not running)
+        std::atomic<int>   autoPressed { 0 };            // ...and the switches it holds (FootswitchPattern::Switch bits)
         std::atomic<int>   wingStep { -1 };              // WINGS step now playing (-1 = none)
         std::atomic<float> reverbLevel { 0.0f };       // CRYPT wet peak
         std::atomic<float> delayLevel { 0.0f };        // HAUNT wet peak
@@ -357,6 +360,8 @@ private:
         std::atomic<float>* hvScale {}; std::atomic<float>* hvGrit {}; std::atomic<float>* hvCrush {};
         std::array<std::atomic<float>*, 16> trSlides {};
         std::atomic<float>* hvQueen {}; std::atomic<float>* hvSpiral {};
+        std::atomic<float> *atOn {}, *atRun {}, *atSteps {}, *atDiv {}, *atSync {}, *atTempo {};
+        std::array<std::atomic<float>*, 16> atStep {};
         std::atomic<float>* outLoop {}; std::atomic<float>* venomLoop {}; std::atomic<float>* stingLoop {};
         std::atomic<float>* revEarly {};   std::atomic<float>* revDiffusion {}; std::atomic<float>* revBass {};
         std::atomic<float>* revWidth {};   std::atomic<float>* revShimmer {};   std::atomic<float>* revShimmerPitch {};
@@ -501,7 +506,19 @@ private:
 
     double currentSampleRate = 44100.0;
     int maxBlockSize = 512;
-    int chunkStart = 0;   // a block over maxBlockSize is played in chunks: where this one starts (for the song position)
+    FootswitchPattern autoPattern;   // AUTO
+
+    /** The host's tempo and song position. */
+    struct Transport
+    {
+        double bpm = 120.0;
+        bool hasTempo = false;
+        std::optional<double> ppq;     // while it plays
+    };
+    /** ...`offset` samples into the present block. */
+    Transport readTransport (int offset) const;
+    FootswitchPattern::Settings readPattern (const Transport&) const;
+    void processSlice (juce::AudioBuffer<float>&, const Transport&);
 
     Meters meters;
     std::atomic<float> uiScale { 1.0f };
