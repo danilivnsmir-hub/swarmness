@@ -1121,6 +1121,121 @@ namespace
         }
     }
 
+    void testFuzzCircuits()
+    {
+        std::printf ("\nSMOKE: five circuits, and HOWL\n");
+        const double sr = 48000.0;
+        const char* names[] { "JUMBO", "RUST", "TORN", "OCTAVE", "LOGIC" };
+        auto play = [&] (FuzzStage::Settings s, juce::AudioBuffer<float> b)
+        {
+            FuzzStage f;
+            f.prepare (sr, 256);
+            f.setParams (true, s);
+            for (int i = 0; i < b.getNumSamples(); i += 256)
+            {
+                float* x[2] { b.getWritePointer (0, i), b.getWritePointer (1, i) };
+                f.process (x, 2, juce::jmin (256, b.getNumSamples() - i));
+            }
+            return b;
+        };
+        auto rmsDb = [] (const juce::AudioBuffer<float>& b, int from, int n) { return juce::Decibels::gainToDecibels ((double) b.getRMSLevel (0, from, n), -150.0); };
+        const auto guitar = makeGuitar (sr, 96000);
+
+        // they are level with each other, at any FUZZ
+        for (float fz : { 0.35f, 0.7f, 1.0f })
+        {
+            juce::String line;
+            double lo = 100.0, hi = -100.0;
+            for (int c = 0; c < fuzzcircuits::numTypes; ++c)
+            {
+                FuzzStage::Settings s;
+                s.fuzz = fz; s.circuit = c;
+                const auto out = play (s, guitar);
+                const double db = rmsDb (out, 24000, 72000);
+                line << " " << names[c] << " " << juce::String (db, 1);
+                lo = juce::jmin (lo, db); hi = juce::jmax (hi, db);
+                if (! allFinite (out) || out.getMagnitude (0, 96000) > 2.0f)
+                    check (false, juce::String (names[c]) + " stays finite and under 2");
+            }
+            check (hi - lo < 7.0, juce::String::formatted ("FUZZ %.0f%%: within %.1f dB of each other -", fz * 100.0f, hi - lo) + line);
+        }
+
+        // what makes each one itself: partials of a 110 Hz note against its fundamental
+        auto partial = [&] (int c, float amp, double ratio)
+        {
+            FuzzStage::Settings s;
+            s.circuit = c;
+            const auto out = play (s, makeSine (sr, 48000, 110.0, amp));
+            return toneDb (out, sr, 110.0 * ratio, 28800, 19200) - (ratio == 1.0 ? 0.0 : toneDb (out, sr, 110.0, 28800, 19200));
+        };
+        check (partial (fuzzcircuits::octave, 0.1f, 2.0) > 6.0 && partial (fuzzcircuits::jumbo, 0.1f, 2.0) < -20.0, "OCTAVE: the octave is over the note; JUMBO has hardly any");
+        check (partial (fuzzcircuits::logic, 0.1f, 0.5) > -6.0 && partial (fuzzcircuits::jumbo, 0.1f, 0.5) < -60.0, "LOGIC: an octave below comes along");
+        const double rustTouch = partial (fuzzcircuits::rust, 0.3f, 3.0) - partial (fuzzcircuits::rust, 0.01f, 3.0);
+        const double jumboTouch = partial (fuzzcircuits::jumbo, 0.3f, 3.0) - partial (fuzzcircuits::jumbo, 0.01f, 3.0);
+        check (rustTouch > jumboTouch + 10.0, juce::String::formatted ("RUST: cleans up under a light touch (its 3rd falls %.0f dB, JUMBO's %.0f)", rustTouch, jumboTouch));
+        const double tornFall = partial (fuzzcircuits::torn, 0.3f, 1.0) - partial (fuzzcircuits::torn, 0.005f, 1.0);
+        const double jumboFall = partial (fuzzcircuits::jumbo, 0.3f, 1.0) - partial (fuzzcircuits::jumbo, 0.005f, 1.0);
+        check (tornFall > jumboFall + 30.0, juce::String::formatted ("TORN: shuts under a dying note (%.0f dB down, JUMBO %.0f)", tornFall, jumboFall));
+
+        // HOWL: sings in silence, steadily and in tune with itself; the note pushes it aside; nothing at 0
+        for (int c = 0; c < fuzzcircuits::numTypes; ++c)
+        {
+            FuzzStage::Settings s;
+            s.circuit = c;
+            juce::AudioBuffer<float> silence (2, 72000);
+            silence.clear();
+            const double off = rmsDb (play (s, silence), 48000, 24000);
+            s.howl = 0.6f;
+            const auto alone = play (s, silence);
+            const double on = rmsDb (alone, 48000, 24000);
+            check (off < -100.0 && on > -26.0 && on < -6.0 && allFinite (alone), juce::String::formatted ("%s: HOWL 60 sings by itself at %.0f dB (0: %.0f dB)", names[c], on, off));
+            auto low = s;
+            low.fuzz = 0.4f;
+            auto crossings = [] (const juce::AudioBuffer<float>& b) { int n = 0; for (int i = 48001; i < 72000; ++i) n += b.getSample (0, i) > 0.0f && b.getSample (0, i - 1) <= 0.0f; return n; };
+            const int high = crossings (alone), deep = crossings (play (low, silence));
+            juce::AudioBuffer<float> sum (1, 72000);
+            sum.clear();
+            sum.addFrom (0, 0, alone, 0, 0, 72000, 0.5f);
+            sum.addFrom (0, 0, alone, 1, 0, 72000, 0.5f);
+            const double mono = juce::Decibels::gainToDecibels ((double) sum.getRMSLevel (0, 24000, 48000), -150.0);
+            check (mono > on - 3.0, juce::String::formatted ("...and stays there in mono (%.1f dB)", mono - on));
+            check (high > deep * 5 / 4, juce::String::formatted ("...FUZZ moves its pitch (%d Hz, %d Hz at FUZZ 40)", high * 2, deep * 2));
+            s.howl = 0.35f;
+            const auto note = play (s, makeSine (sr, 48000, 110.0, 0.3f));
+            double between = -200.0;
+            // (half way between the partials of the note and of the octave below it)
+            for (double hz = 200.0; hz < 4000.0; hz += 110.0)
+                between = juce::jmax (between, toneDb (note, sr, hz - 7.5, 28800, 19200));
+            check (between < toneDb (note, sr, 110.0, 28800, 19200) - 20.0, juce::String::formatted ("...a note pushes it aside (%.0f dB)", between));
+        }
+
+        // another circuit: no bang, and what it is afterwards does not depend on what it was
+        {
+            FuzzStage f;
+            f.prepare (sr, 256);
+            FuzzStage::Settings s;
+            f.setParams (true, s);
+            auto b = makeSine (sr, 96000, 110.0, 0.2f);
+            float jump = 0.0f, last = 0.0f;
+            for (int i = 0; i < 96000; i += 256)
+            {
+                s.circuit = i < 48000 ? fuzzcircuits::jumbo : fuzzcircuits::rust;
+                f.setParams (true, s);
+                float* x[2] { b.getWritePointer (0, i), b.getWritePointer (1, i) };
+                f.process (x, 2, juce::jmin (256, 96000 - i));
+            }
+            float usual = 0.0f;
+            for (int i = 24000; i < 96000; ++i)
+            {
+                const float d = std::abs (b.getSample (0, i) - last);
+                last = b.getSample (0, i);
+                if (i > 47000 && i < 50000) jump = juce::jmax (jump, d);
+                else if (i > 24000)         usual = juce::jmax (usual, d);
+            }
+            check (jump < usual * 1.5f, juce::String::formatted ("a new circuit comes in without a click (step %.3f, playing %.3f)", jump, usual));
+        }
+    }
+
     void testProgramChange()
     {
         std::printf ("\nMIDI Program Change -> presets\n");
@@ -8725,6 +8840,7 @@ namespace
             { "ProgramChange", "program", testProgramChange },
             { "InputLearn", "learn", testInputLearn },
             { "FootswitchPattern", "auto", testFootswitchPattern },
+            { "FuzzCircuits", "smoke fuzz", testFuzzCircuits },
             { "AutoPanel", "auto", testAutoPanel },
             { "BlockCopy", "copy", testBlockCopy },
             { "OutputLimiter", "limiter", testOutputLimiter },

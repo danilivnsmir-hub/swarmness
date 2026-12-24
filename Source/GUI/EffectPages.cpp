@@ -205,7 +205,7 @@ void CompView::paint (juce::Graphics& g)
 //==============================================================================
 bool FuzzView::Shown::operator!= (const Shown& o) const
 {
-    return voice != o.voice || tone != o.tone || scoop != o.scoop || fuzz != o.fuzz || on != o.on;
+    return voice != o.voice || circuit != o.circuit || tone != o.tone || scoop != o.scoop || fuzz != o.fuzz || on != o.on;
 }
 
 void FuzzView::set (const Shown& s)
@@ -279,8 +279,8 @@ void FuzzView::paint (juce::Graphics& g)
         for (int i = 0; i <= 80; ++i)
         {
             const float x = -1.0f + 2.0f * (float) i / 80.0f;
-            if (i == 0) p.startNewSubPath (xFor (x), yFor (FuzzStage::transferCurve (x, shown.fuzz)));
-            else        p.lineTo (xFor (x), yFor (FuzzStage::transferCurve (x, shown.fuzz)));
+            if (i == 0) p.startNewSubPath (xFor (x), yFor (FuzzStage::transferCurve (x, shown.fuzz, shown.circuit)));
+            else        p.lineTo (xFor (x), yFor (FuzzStage::transferCurve (x, shown.fuzz, shown.circuit)));
         }
         Ink::path (g, p, curveColour, 2.0f);
         // live: where the playing sits on the curve now (both swings of the wave)
@@ -288,7 +288,7 @@ void FuzzView::paint (juce::Graphics& g)
             for (float sign : { 1.0f, -1.0f })
             {
                 const float lx = sign * juce::jmin (1.0f, liveLevel * 2.5f);
-                const juce::Point<float> d (xFor (lx), yFor (FuzzStage::transferCurve (lx, shown.fuzz)));
+                const juce::Point<float> d (xFor (lx), yFor (FuzzStage::transferCurve (lx, shown.fuzz, shown.circuit)));
                 Ink::glow (g, d, 9.0f, 0.9f);
                 g.setColour (Ink::ink);
                 g.fillEllipse (juce::Rectangle<float> (10.0f, 10.0f).withCentre (d.translated (1.0f, 1.5f)));
@@ -306,12 +306,21 @@ void FuzzView::paint (juce::Graphics& g)
 //==============================================================================
 SmokePage::SmokePage (SwarmnessAudioProcessor& p)
     : EffectPage (p, Chain::smoke, ParamIDs::fuzzOn, "SMOKE", "fuzz",
-                  "SMOKE - a fuzz. VOICE picks where the mids sit (DOWN doom, MID jumbo, UP scream), SCOOP cuts them, "
+                  "SMOKE - five fuzzes. The circuit (JUMBO, RUST, TORN, OCTAVE, LOGIC) is how it breaks up, VOICE where the mids sit "
+                  "(DOWN doom, MID full, UP scream), SCOOP cuts them, HOWL makes it sing by itself, "
                   "CLEAN keeps the pick attack under the wall. The picture: the voicing on the left, how hard it clips on the right",
                   "SMOKE fuzz on / off"),
+      circuitSelector (param (p.getAPVTS(), ParamIDs::fuzzCircuit), { "JUMBO", "RUST", "TORN", "OCTAVE", "LOGIC" }),
       voiceSelector (param (p.getAPVTS(), ParamIDs::fuzzVoice), { "DOWN", "MID", "UP" })
 {
     using namespace ParamIDs;
+    circuitSelector.setTooltip ("The circuit. JUMBO: three diode stages, a thick wall with endless sustain. RUST: two leaky transistors, warm and vocal, cleans up "
+                                "under a light touch. TORN: starved, it chokes on hard picks and rips open again (SAG = how badly). OCTAVE: single notes "
+                                "jump an octave up, chords ring. LOGIC: a square wave with an octave below (FUZZ = how much of it), one note at a time");
+    MidiLearnable::tag (circuitSelector, fuzzCircuit);
+    howlKnob .attach (state, fuzzHowl,  "HOWL: the fuzz feeds itself and sings on its own - under a dying note at first, higher up all the time between the notes; "
+                                        "playing pushes it aside. FUZZ raises its pitch, GATE lowers it, SAG bends it with your picking. "
+                                        "It sounds while you do not play: switch SMOKE off (or put it on VENOM) to stop it");
     voiceSelector.setTooltip ("VOICE: DOWN = doom low-mids and full bottom, MID = jumbo fuzz, UP = tight, screaming upper mids");
     MidiLearnable::tag (voiceSelector, fuzzVoice);
     fuzzKnob .attach (state, fuzz,      "FUZZ: from dirty crunch to wall-of-fuzz sustain");
@@ -323,7 +332,7 @@ SmokePage::SmokePage (SwarmnessAudioProcessor& p)
     sagKnob  .attach (state, fuzzSag,   "SAG: how much the fuzz breathes - the supply sags on the pick (compressed, darker) and the note blooms back as it recovers");
     crushKnob.attach (state, fuzzCrush, "CRUSH: fewer bits and a lower sample rate on the fuzz (16 -> 4 bits, 48 -> 4 kHz, aliasing and all) - digital grit on top of the diodes; CLEAN underneath stays clean");
     view.setTooltip ("SMOKE's voicing (where VOICE, SCOOP and TONE put the mids) and its clipping (harder with FUZZ)");
-    for (auto* c : std::initializer_list<juce::Component*> { &voiceSelector, &view, &fuzzKnob, &toneKnob, &cleanKnob,
+    for (auto* c : std::initializer_list<juce::Component*> { &circuitSelector, &howlKnob, &voiceSelector, &view, &fuzzKnob, &toneKnob, &cleanKnob,
                                                              &scoopKnob, &glareKnob, &gateKnob, &sagKnob, &crushKnob })
         addAndMakeVisible (c);
     onStateChanged();
@@ -331,15 +340,15 @@ SmokePage::SmokePage (SwarmnessAudioProcessor& p)
 
 void SmokePage::layoutPage()
 {
-    PageLayout::placeRight (titleRow(), { { &voiceSelector, 170 } });
+    PageLayout::placeRight (titleRow(), { { &voiceSelector, 170 }, { &circuitSelector, 380 } });
     view.setBounds (heroArea());
     setStrip ({ { {}, { { &fuzzKnob, true }, { &toneKnob, true }, { &cleanKnob, true } } },
-                { {}, { { &scoopKnob, false }, { &glareKnob, false }, { &gateKnob, false }, { &sagKnob, false }, { &crushKnob, false } } } });
+                { {}, { { &scoopKnob, false }, { &glareKnob, false }, { &gateKnob, false }, { &sagKnob, false }, { &crushKnob, false }, { &howlKnob, false } } } });
 }
 
 void SmokePage::onStateChanged()
 {
-    dim ({ &voiceSelector, &fuzzKnob, &toneKnob, &scoopKnob, &glareKnob, &gateKnob, &sagKnob, &cleanKnob, &crushKnob }, ! on);
+    dim ({ &circuitSelector, &howlKnob, &voiceSelector, &fuzzKnob, &toneKnob, &scoopKnob, &glareKnob, &gateKnob, &sagKnob, &cleanKnob, &crushKnob }, ! on);
 }
 
 void SmokePage::tick()
@@ -349,6 +358,7 @@ void SmokePage::tick()
     auto norm = [this] (const char* id) { auto* p = state.getParameter (id); return p->convertTo0to1 (p->convertFrom0to1 (p->getValue())); };
     FuzzView::Shown s;
     s.voice = juce::roundToInt (raw (ParamIDs::fuzzVoice));
+    s.circuit = juce::roundToInt (raw (ParamIDs::fuzzCircuit));
     s.tone = norm (ParamIDs::fuzzTone);
     s.scoop = norm (ParamIDs::fuzzScoop);
     s.fuzz = norm (ParamIDs::fuzz);

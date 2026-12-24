@@ -78,6 +78,8 @@ VST3 / AU / Standalone · Windows, macOS (Universal: Apple Silicon + Intel), Lin
 
 Кнопка **PLAY** в шапке — маленькое окно для игры вживую: пресет, цепь, сцены, футсвичи и уровни. **FULL** или клик по плитке в цепи возвращает полный вид.
 
+**AUTO** (кнопка рядом со сценами) - паттерн, который нажимает футсвичи за вас. Клик открывает окно: строка на каждый футсвич, столбец на каждый шаг; клик или протяжка по клеткам - нажат / не нажат, соседние клетки - одно долгое нажатие. **STEPS** - длина (до 16), **STEP** - доля темпа на шаг, **FILL** - готовые паттерны, случайный и очистка. **SYNC** берет темп хоста (при воспроизведении паттерн идет по такту), без него и в приложении работает ручка **TEMPO**. Запуск: **ALWAYS** - идет постоянно; **PICK** - каждый удар по струне проигрывает паттерн один раз; **HOLD** - идет, пока вы держите любой футсвич, вместо него самого. VENOM и STING делают то, что им назначено (кроме кнопки LOOP: ее нажимает только нога). Паттерн хранится в пресете и в каждой сцене; при выключенном плагине он молчит. Правый клик по AUTO - включить / выключить и MIDI Learn.
+
 **Компактное окно** (меню **…** → *Compact window*) — 844×390, под телефон или маленький экран. Наверху вкладки **PLAY | EDIT**, пресет, TUNE и ?. **PLAY** — крупные сцены и стомпы, VOLUME, индикаторы, MOMENTARY / LATCH, LOOP, FREEZE и STOP. **EDIT** — цепь и страница блока, те же, что в полном окне, только мельче. Включается и выключается там же, сохраняется в проекте.
 
 ## Тюнер
@@ -154,7 +156,15 @@ VST3 / AU / Standalone · Windows, macOS (Universal: Apple Silicon + Intel), Lin
 
 LFO: **WAVE** — синус, треугольник, меандр (со скруглёнными фронтами, чтобы задержка не щёлкала), пила вверх / вниз, случайная (новый уровень каждый цикл, с плавным переходом); **RATE** в Гц или **SYNC** — длительность от темпа хоста, от 4 тактов до 1/16, с пунктиром и триолями; при запущенном транспорте LFO привязан к такту. **WIDTH** — насколько расходятся стороны (0 — моно, 100 — в противофазе; у хоруса — разнос голосов). **DEPTH** — глубина, **MANUAL** — где стоит развёртка (у хоруса и вибрато — базовая задержка, у фленджера — самая короткая задержка, у фэйзера и вайба — центральная частота), **FEEDBACK** −100…+100%, **MIX** (на 50% сухой и мокрый оба в полную громкость — самые глубокие вырезы, на 100% — только мокрый). **RING** — мокрый сигнал через кольцевой модулятор: внизу ручки медленная дрожь (40 Гц), наверху металлические колокола и лязг (до 1,3 кГц); сухой остаётся чистым. Слева LFO нарисован для обеих сторон с бегущей точкой, у ROTARY — вид сверху на вращающийся рупор и микрофоны.
 
-**SMOKE (дым)** — «джамбо»-фузз на высоком гейне: три каскада клиппинга, 4× оверсэмплинг.
+**SMOKE (дым)** - пять разных фуззов, 4× оверсэмплинг. Схема (переключатель в заголовке):
+- **JUMBO** - три диодных каскада: плотная стена с бесконечным сустейном;
+- **RUST** - два «текущих» транзистора: теплый, вокальный, очищается от мягкой игры и громкости гитары;
+- **TORN** - схема на голодном пайке: захлебывается от сильной атаки и рвется обратно (**SAG** - насколько сильно);
+- **OCTAVE** - выпрямитель: одиночные ноты прыгают на октаву вверх, аккорды звенят сами о себя;
+- **LOGIC** - прямоугольная волна с октавой вниз (**FUZZ** - сколько ее), лучше по одной ноте.
+
+Ручки общие для всех схем:
+- **HOWL** - самоосцилляция: фузз питается собственным выходом и поет сам. Сначала под затухающей нотой, выше - все время между нотами; игра его перебивает. **FUZZ** поднимает высоту воя, **GATE** опускает, **SAG** гнет ее вслед за игрой. Звучит и когда вы не играете: выключите SMOKE или повесьте его на VENOM / STING. На нуле ничего не меняет;
 - **VOICE** — **DOWN** (дум: низкая середина и полный низ), **MID** (классический «jumbo fuzz»), **UP** (подтянутый низ и визжащая верхняя середина);
 - **FUZZ** — от грязного кранча до стены фузза;
 - **TONE** — темнее / ярче;
@@ -265,15 +275,15 @@ LFO: **WAVE** — синус, треугольник, меандр (со скр�
 
 Пресеты разделены на два банка — заводские (**FACTORY**) и ваши (**USER**); в браузере (клик по имени пресета) они идут разделами. Стрелки **< >** листают банк текущего пресета: после загрузки или сохранения своего — ваши, иначе заводские.
 
-**FACTORY** — 115 звуковых пресетов в 9 категориях (подменю) плюс раздел **Effects only – no amp** (13 пресетов без усилителя и кабинета, с пометкой «(FX)», для тех, кто играет через свой усилитель). Сначала готовые тракты под задачу — классика, современный метал, дилеи, эмбиент и трюки, — дальше приёмы и текстуры, тоже с полным трактом. У пресетов для целой песни есть **сцены с именами** (RIFF / BREAKDOWN / LEAD / CLEAN, VERSE / CHORUS…): они стоят первыми в своей категории, громкость сцен выровнена (соло на 2 LU громче остального). В металлических пресетах SHIFT A / B — нырки на октаву / две, VENOM — тейп-стоп всего выхода, STING — заморозка. Громкость выровнена по восприятию (ITU-R BS.1770, LUFS) на записи настоящей гитары: все звуковые пресеты около −15 LUFS — чистые не тонут рядом с хай-гейном; пресеты «(FX)» — в единичном усилении относительно входа (они идут в ваш усилитель). Подстройка хранится в VOLUME пресета; лимитер на выходе не даёт ничему вылезти за −0,5 dBFS — лампа **LIM** у индикатора OUT.
+**FACTORY** — 120 звуковых пресетов в 9 категориях (подменю) плюс раздел **Effects only – no amp** (13 пресетов без усилителя и кабинета, с пометкой «(FX)», для тех, кто играет через свой усилитель). Сначала готовые тракты под задачу — классика, современный метал, дилеи, эмбиент и трюки, — дальше приёмы и текстуры, тоже с полным трактом. У пресетов для целой песни есть **сцены с именами** (RIFF / BREAKDOWN / LEAD / CLEAN, VERSE / CHORUS…): они стоят первыми в своей категории, громкость сцен выровнена (соло на 2 LU громче остального). В металлических пресетах SHIFT A / B — нырки на октаву / две, VENOM — тейп-стоп всего выхода, STING — заморозка. Громкость выровнена по восприятию (ITU-R BS.1770, LUFS) на записи настоящей гитары: все звуковые пресеты около −15 LUFS — чистые не тонут рядом с хай-гейном; пресеты «(FX)» — в единичном усилении относительно входа (они идут в ваш усилитель). Подстройка хранится в VOLUME пресета; лимитер на выходе не даёт ничему вылезти за −0,5 dBFS — лампа **LIM** у индикатора OUT.
 - **Start here** (Init и тур по библиотеке — по одному готовому звуку на каждое направление; они же лежат в своих категориях): Init, Chorus Clean, Rock Rhythm, Modern Rhythm, Haunted Lead, Frozen Pad, Triad Choir, Arpeggio Repeats, Loop Layers, Hive Collapse
 - **Classic — clean, crunch, lead** (чистые с хорусом и шиммером, брейкап, фанк, кранч для хард-рока, соло): Sticky Clean, Chorus Clean, Shimmer Clean, Blues Drive, Rock Rhythm, Classic Fuzz Rock, Lead Singing, Stoner Fuzz, Glass Clean, Brit Crunch, Brit Doom, Clean Push, Smooth Lead, Rasp Rhythm, Funk Chops, Edge of Breakup, Vibe Clean, Rotary Clean, Jet Flanger, Clean + Dirt Blend
 - **Modern metal & core** (дэткор, слэм, хардкор, нью-металкор, прог-джент, индустриальный саундтрек, тхолл): Modern Rhythm, Djent Tight, Slam Chug, Sub Octave Metal, Steel Lead, Hornet Lead, Wasp Boost, Sludge Wall, Gated Chug, Wide Rhythm Echo, Deathcore Wall, Dual Wall, Slam Pit, Pit Hardcore, Chainsaw Grind, Noise Chaos, Bounce Dive, Glass Djent, Demon Engine, Thall Space
 - **Delays & spaces**: Dotted Echo, Haunted Lead, Ping-Pong Clean, Analog Slap, Tape Echo Dub, Surf Spring, Math Echo
 - **Ambient & synth** (пэды, транс-гейт, синт-лид и синт-бас из гитары, реверс-свеллы, орган, лоу-фай): Swarm Cloud, Clean Clouds, Reverse Dream, Angel Shimmer, Lo-Fi Ghost, Frozen Pad, Trance Gate, Square Synth Lead, Synth Bass, Reverse Swells, Drone Organ, Lo-Fi Bed, Sequenced Filter, Warped Tape, Loop Layers
-- **Tricks & lasers** (лазеры, глитч и стоп на стомпах, кил-свитч, робот, чиптюн, трюки с футсвичами): Stutter Riff, Phase Chug, Broken Octave, Laser Pew, Laser Rain, Kill Switch, Robot Voice, 8-Bit Arcade, Clean Shift, Slow Rise, Panic - Octave Panic, Panic - Siren Sweep, Glitch Steps, Gallop Octaves, Killer Bee, Stacked Octaves, Power Stack, Dive Bomb
+- **Tricks & lasers** (лазеры, глитч и стоп на стомпах, кил-свитч, робот, чиптюн, трюки с футсвичами): Stutter Riff, Phase Chug, Broken Octave, Laser Pew, Laser Rain, Kill Switch, Robot Voice, 8-Bit Arcade, Clean Shift, Slow Rise, Panic - Octave Panic, Panic - Siren Sweep, Glitch Steps, Gallop Octaves, Killer Bee, Stacked Octaves, Power Stack, Dive Bomb, Howling Hive
 - **Harmonies & pitch delays**: Harmony Fifth, Honey Ladder, Descending Spiral, Bounce Trill, Pitch Delay, Arpeggio Repeats, Minor Ladder, Triad Choir, Barber Pole, Atonal Detune, Drowning Hive, Reverse Hive, Venom Overload
-- **Fuzz & textures**: Shattered Hive, Jumbo Smoke, Doom Cathedral, Glare Scream, Smoked Out, Wing Beat Breakdown, Gallop Gate, Glitch Wings, Bitten Smoke, Bell Swarm, Ghost Swarm, Broken Radio, Hive Collapse
+- **Fuzz & textures**: Shattered Hive, Jumbo Smoke, Doom Cathedral, Glare Scream, Smoked Out, Wing Beat Breakdown, Gallop Gate, Glitch Wings, Bitten Smoke, Bell Swarm, Ghost Swarm, Broken Radio, Hive Collapse, Rust Bucket, Torn Speaker, Octave Rip, Dead Logic
 - **Chain tricks**: Crypt Doom, Smoke in the Crypt, Tight Before Smoke, Comb Smile, Hive Cathedral, Parallel Smoke, Split Swarm, Chug Room
 - **Effects only — no amp**: Harmony Fifth, Pitch Delay, Dotted Echo, Swarm Cloud, Sticky Clean, Ping-Pong Clean, Tape Echo Dub, Reverse Dream, Clean Shift, Killer Bee, Jumbo Smoke, Crypt Doom, Wing Beat Breakdown
 
@@ -332,7 +342,7 @@ Source/
   PluginProcessor.*       цепочка обработки, задержка, байпас, состояние
   PluginEditor.*          главное окно (масштабируемое): цепь сверху, страница одного блока (AMP + CAB вместе)
   DSP/                    ShiftBlock = SHIFT, HiveBlock = HIVE (LivePitchShifter + PitchVoice, SpeedStage = BUZZ),
-                          FuzzStage = SMOKE, SwarmChorus, FlowGate = WINGS, HoneyBlock = HONEY,
+                          FuzzStage + FuzzCircuits = SMOKE, FootswitchPattern = AUTO, SwarmChorus, FlowGate = WINGS, HoneyBlock = HONEY,
                           Equalisers = COMB + CARVE, HauntBlock = HAUNT, ReverbStage = CRYPT, SpectrumTap (анализатор),
                           AmpCircuit (модели схем) + AmpBlock = AMP, DriveBlock = WASP, CabBlock = CAB,
                           NamRunner (NAM-захваты для AMP и WASP), NoiseGate, IrTools (ресэмплинг IR), Tuner

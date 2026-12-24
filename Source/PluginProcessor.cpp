@@ -61,6 +61,7 @@ SwarmnessAudioProcessor::SwarmnessAudioProcessor()
     p.venomSwDeep = get (id::venomSwDeep); p.stingSwDeep = get (id::stingSwDeep);
     p.fuzzOn = get (id::fuzzOn);         p.fuzz = get (id::fuzz);
     p.fuzzTone = get (id::fuzzTone);     p.fuzzGate = get (id::fuzzGate);       p.fuzzVoice = get (id::fuzzVoice);
+    p.fuzzCircuit = get (id::fuzzCircuit); p.fuzzHowl = get (id::fuzzHowl);
     p.fuzzScoop = get (id::fuzzScoop);   p.fuzzGlare = get (id::fuzzGlare);     p.fuzzBlend = get (id::fuzzBlend);   p.fuzzSag = get (id::fuzzSag);
     p.flowOn = get (id::flowOn);         p.flowHard = get (id::flowHard);       p.flowSync = get (id::flowSync);
     p.flowAmount = get (id::flowAmount); p.flowSpeed = get (id::flowSpeed);     p.flowDiv = get (id::flowDiv);
@@ -1089,6 +1090,8 @@ void SwarmnessAudioProcessor::processSmoke (const BlockContext& ctx, float* cons
     s.sag   = pct (p.fuzzSag);
     s.crush = pct (p.fuzzCrush);
     s.voice = (int) p.fuzzVoice->load();
+    s.circuit = (int) p.fuzzCircuit->load();
+    s.howl = pct (p.fuzzHowl);
     fuzzStage.setParams (ctx.engaged (Chain::smoke, on (p.fuzzOn)), s);
     fuzzStage.process (audio, numChannels, numSamples);
 }

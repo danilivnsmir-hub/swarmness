@@ -337,6 +337,7 @@ private:
         std::atomic<float>* fuzzOn {};     std::atomic<float>* fuzz {};
         std::atomic<float>* fuzzTone {};   std::atomic<float>* fuzzGate {};    std::atomic<float>* fuzzVoice {};
         std::atomic<float>* fuzzScoop {};  std::atomic<float>* fuzzGlare {};   std::atomic<float>* fuzzBlend {};   std::atomic<float>* fuzzSag {};
+        std::atomic<float>* fuzzCircuit {}; std::atomic<float>* fuzzHowl {};
         std::atomic<float>* flowOn {};     std::atomic<float>* flowHard {};    std::atomic<float>* flowSync {};
         std::atomic<float>* flowAmount {}; std::atomic<float>* flowSpeed {};   std::atomic<float>* flowDiv {};
         std::atomic<float>* wgSteps {};    std::array<std::atomic<float>*, 16> wgLevels {};

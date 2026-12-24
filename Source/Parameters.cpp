@@ -712,6 +712,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         autoPattern->addChild (std::make_unique<juce::AudioParameterInt> (pid (atStep[k]), "Auto Step " + juce::String (k + 1), 0, 15, k % 2 == 0 ? 1 : 0,
                                                                           juce::AudioParameterIntAttributes().withAutomatable (false)));
 
+    // SMOKE (0.2.3, appended): the circuits, HOWL
+    auto smokeMore = std::make_unique<Group> ("smokeMore", "Smoke More", "|");
+    smokeMore->addChild (std::make_unique<juce::AudioParameterChoice> (pid (fuzzCircuit), "Smoke Circuit", ParamChoices::fuzzCircuits, 0));
+    smokeMore->addChild (percent (fuzzHowl, "Smoke Howl", 0.0f));
+
     layout.add (std::move (shift), std::move (hive), std::move (swarm), std::move (fz), std::move (flow),
                 std::move (comb), std::move (carve), std::move (crypt), std::move (amp), std::move (cab), std::move (drv), std::move (chain), std::move (out),
                 std::move (honey), std::move (drvCh), std::move (wings), std::move (cryptFz), std::move (stomps), std::move (hvSt),
@@ -719,6 +724,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
                 std::move (swarmEngine), std::move (wingsEngine), std::move (engineStomps),
                 std::move (cabMore), std::move (rigMix), std::move (ampB), std::move (cabB), std::move (ampChannels), std::move (carveMore),
                 std::move (cryptTails), std::move (hauntTails), std::move (outTails), std::move (shiftSync), std::move (shiftGrit), std::move (trailsNotes), std::move (hiveScale), std::move (hiveGrit),
-                std::move (hiveMore), std::move (outLooper), std::move (autoPattern));
+                std::move (hiveMore), std::move (outLooper), std::move (autoPattern), std::move (smokeMore));
     return layout;
 }

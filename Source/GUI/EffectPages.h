@@ -54,7 +54,7 @@ class FuzzView : public juce::Component,
                  public juce::SettableTooltipClient
 {
 public:
-    struct Shown { int voice = 1; float tone = 0.5f, scoop = 0.4f, fuzz = 0.7f; bool on = false; bool operator!= (const Shown& o) const; };
+    struct Shown { int voice = 1, circuit = 0; float tone = 0.5f, scoop = 0.4f, fuzz = 0.7f; bool on = false; bool operator!= (const Shown& o) const; };
     void set (const Shown&);
     /** The input's peak now: a dot rides the clipping curve. */
     void setLevel (float peak)
@@ -84,10 +84,10 @@ private:
     void layoutPage() override;
     void onStateChanged() override;
 
-    SegmentedChoice voiceSelector;
+    SegmentedChoice circuitSelector, voiceSelector;
     FuzzView view;
     Knob fuzzKnob { "FUZZ" }, toneKnob { "TONE" }, cleanKnob { "CLEAN" };
-    Knob scoopKnob { "SCOOP" }, glareKnob { "GLARE" }, gateKnob { "GATE" }, sagKnob { "SAG" }, crushKnob { "CRUSH" };
+    Knob scoopKnob { "SCOOP" }, glareKnob { "GLARE" }, gateKnob { "GATE" }, sagKnob { "SAG" }, crushKnob { "CRUSH" }, howlKnob { "HOWL" };
 };
 
 //==============================================================================

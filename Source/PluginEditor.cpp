@@ -113,7 +113,7 @@ MainPanel::MainPanel (SwarmnessAudioProcessor& p)
                 return pick (ParamChoices::hauntModes, index (dlMode)) + " "
                        + (paramOn (dlSync) ? ParamChoices::divisions[juce::jlimit (0, ParamChoices::divisions.size() - 1, index (dlDiv))]
                                            : juce::String (index (dlTime)) + "MS");
-            case Chain::smoke: return pick (ParamChoices::fuzzVoices, index (fuzzVoice)) + " FUZZ";
+            case Chain::smoke: return pick (ParamChoices::fuzzCircuits, index (fuzzCircuit)) + " " + pick (ParamChoices::fuzzVoices, index (fuzzVoice));
             case Chain::wings:
             {
                 const auto m = pick (ParamChoices::wingsModes, index (wgMode));

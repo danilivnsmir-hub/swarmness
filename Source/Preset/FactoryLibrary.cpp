@@ -352,6 +352,32 @@ void PresetManager::addLibraryPresets()
             { dlOn, 1 }, { dlSync, 1 }, { dlDiv, 9 }, { dlFeedback, 40 }, { dlMix, 25 }, { dlHighCut, 6000 }, { dlLowCut, 150 },
             { revOn, 1 }, { revType, 2 }, { revMix, 30 }, { revDecay, 4 },
             { stingLoop, 1 }, { venomHive, 0 }, { juce::String (venomBlock[Chain::drive]), 1 } } },
+        { "Rust Bucket", catTexture, "RUST, the leaky one: a warm, vocal fuzz into an almost clean BRIT. Pick softly or roll the guitar's volume back and it "
+                                     "cleans up. VENOM = HIVE squalls, STING = freeze.",
+          { { fuzzOn, 1 }, { fuzzCircuit, 1 }, { fuzzVoice, 1 }, { fuzz, 60 }, { fuzzTone, 55 }, { fuzzScoop, 5 }, { fuzzSag, 50 },
+            { ampOn, 1 }, { ampChannel, 1 }, { ampGain, 2.5f }, { ampMid, 6 }, { cabOn, 1 }, { cabType, 1 }, { cabMic, 25 }, { cabDist, 15 }, { inGate, 35 },
+            { revOn, 1 }, { revType, 0 }, { revMix, 14 }, { revDecay, 1.0f }, { stingOutFreeze, 1 } } },
+        { "Torn Speaker", catTexture, "TORN: a starved fuzz that chokes on every hard pick and rips itself open again, with a little HOWL left hanging under "
+                                      "the dying notes. SAG = how badly it tears. STING = a tape stop.",
+          { { fuzzOn, 1 }, { fuzzCircuit, 2 }, { fuzzVoice, 1 }, { fuzz, 65 }, { fuzzTone, 50 }, { fuzzScoop, 15 }, { fuzzSag, 80 }, { fuzzGate, 20 }, { fuzzHowl, 35 },
+            { ampOn, 1 }, { ampChannel, 1 }, { ampGain, 3 }, { ampMid, 6 }, { cabOn, 1 }, { cabType, 2 }, { cabMic, 25 }, { cabDist, 15 }, { inGate, 35 }, { stingOutStop, 1 } } },
+        { "Octave Rip", catTexture, "OCTAVE: single notes up the neck jump an octave and scream, two notes at once ring against each other. A SPRING behind it.",
+          { { fuzzOn, 1 }, { fuzzCircuit, 3 }, { fuzzVoice, 2 }, { fuzz, 65 }, { fuzzTone, 50 }, { fuzzScoop, 10 }, { fuzzGlare, 40 },
+            { ampOn, 1 }, { ampChannel, 1 }, { ampGain, 3 }, { ampMid, 6 }, { cabOn, 1 }, { cabType, 2 }, { cabMic, 25 }, { cabDist, 15 }, { inGate, 35 },
+            { revOn, 1 }, { revType, 5 }, { revMix, 22 }, { revDecay, 2 }, { stingOutFreeze, 1 } } },
+        { "Dead Logic", catTexture, "LOGIC: the guitar as a square-wave machine with an octave below, one note at a time; play two and it argues with itself. "
+                                    "A short echo keeps it moving. SHIFT A = an octave down.",
+          { { fuzzOn, 1 }, { fuzzCircuit, 4 }, { fuzzVoice, 1 }, { fuzz, 60 }, { fuzzTone, 40 }, { fuzzScoop, 10 }, { shiftA, -12 }, { shiftB, 12 },
+            { ampOn, 1 }, { ampChannel, 0 }, { ampGain, 3 }, { ampMid, 6 }, { cabOn, 1 }, { cabType, 1 }, { cabMic, 25 }, { cabDist, 15 }, { inGate, 35 },
+            { dlOn, 1 }, { dlMode, 2 }, { dlTime, 260 }, { dlFeedback, 35 }, { dlMix, 22 }, { stingOutFreeze, 1 } } },
+        { "Howling Hive", catTricks, "Hold STING and let go of the strings: SMOKE sings by itself (HOWL) and AUTO plays SHIFT A / B over it, a siren that runs "
+                                     "on its own. Play into it and the note takes over. FUZZ moves its pitch, AUTO's panel its pattern. Without STING: a tight BRIT.",
+          { { fuzzOn, 0 }, { fuzzCircuit, 0 }, { fuzzVoice, 1 }, { fuzz, 60 }, { fuzzTone, 45 }, { fuzzScoop, 20 }, { fuzzSag, 60 }, { fuzzHowl, 60 },
+            { juce::String (stingBlock[Chain::smoke]), 1 }, { shiftA, 12 }, { shiftB, -12 }, { rise, 45 }, { fall, 30 }, { stingMix, 100 },
+            { atOn, 1 }, { atRun, 2 }, { atSteps, 8 }, { atDiv, 4 }, { atStep[0], 8 }, { atStep[1], 9 }, { atStep[2], 8 }, { atStep[3], 10 },
+            { atStep[4], 9 }, { atStep[5], 9 }, { atStep[6], 10 }, { atStep[7], 8 },
+            { ampOn, 1 }, { ampChannel, 1 }, { ampGain, 5 }, { ampMid, 6 }, { cabOn, 1 }, { cabType, 2 }, { cabMic, 25 }, { cabDist, 15 }, { inGate, 35 },
+            { dlOn, 1 }, { dlSync, 1 }, { dlDiv, 4 }, { dlFeedback, 35 }, { dlMix, 18 } } },
     };
     for (auto& fp : lib)
     {

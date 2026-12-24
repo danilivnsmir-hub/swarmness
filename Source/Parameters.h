@@ -142,6 +142,8 @@ namespace ParamIDs
     inline constexpr const char* fuzzTone    = "fuzzTone";
     inline constexpr const char* fuzzGate    = "fuzzGate";
     inline constexpr const char* fuzzVoice   = "fuzzVoice";    // DOWN (doom low-mids) / MID / UP (screaming upper mids)
+    inline constexpr const char* fuzzCircuit = "fuzzCircuit";  // JUMBO / RUST / TORN / OCTAVE / LOGIC (fuzzcircuits::Type)
+    inline constexpr const char* fuzzHowl    = "fuzzHowl";     // self-oscillation
     inline constexpr const char* fuzzScoop   = "fuzzScoop";    // mid scoop depth
     inline constexpr const char* fuzzGlare   = "fuzzGlare";    // gated octave-up
     inline constexpr const char* fuzzBlend   = "fuzzBlend";    // clean signal under the fuzz
@@ -474,6 +476,7 @@ namespace ParamChoices
     inline const juce::StringArray scenes      { "A", "B", "C", "D" };
     inline const juce::StringArray autoRuns    { "Always", "Pick", "Hold" };
     inline const juce::StringArray fuzzVoices  { "Down", "Mid", "Up" };
+    inline const juce::StringArray fuzzCircuits { "Jumbo", "Rust", "Torn", "Octave", "Logic" };
     // (1.3 appended five types; the selector shows them in its own order)
     inline const juce::StringArray reverbTypes { "Room", "Plate", "Hall", "Abyss", "IR", "Spring", "Chamber", "Bloom", "Reverse", "Gated" };
     inline const juce::StringArray shimmerIntervals { "+1 Oct", "+5th", "+Oct +5th", "+2 Oct", "-1 Oct" };
