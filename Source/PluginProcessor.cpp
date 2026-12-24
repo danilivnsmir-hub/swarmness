@@ -489,17 +489,21 @@ void SwarmnessAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     inputGainSmoothed.setTargetValue (juce::Decibels::decibelsToGain (p.input->load()));
     if (int left = learnSamplesLeft.load(); left > 0)
     {
-        // INPUT LEARN: the loudest raw peak over the listening time
-        float pk = learnPeak.load();
-        for (int ch = 0; ch < numChannels; ++ch)
-            pk = juce::jmax (pk, buffer.getMagnitude (ch, 0, numSamples));
-        learnPeak.store (std::isfinite (pk) ? pk : 0.0f);
+        // INPUT LEARN: how loud the raw input is played
+        if (learnRestart.exchange (false))
+            inputLearn.start (currentSampleRate);
+        for (int i = 0; i < numSamples; ++i)
+        {
+            float m = std::abs (audio[0][i]);
+            for (int ch = 1; ch < numChannels; ++ch)
+                m = juce::jmax (m, std::abs (audio[ch][i]));
+            inputLearn.push (m);
+        }
         left -= numSamples;
         learnSamplesLeft.store (juce::jmax (0, left));
-        if (left <= 0)
+        if (left <= 0 && inputLearn.heardPlaying())   // (nobody played: INPUT stays)
         {
-            const float wanted = -12.0f - juce::Decibels::gainToDecibels (juce::jmax (1.0e-5f, learnPeak.load()));
-            pendingInputDb.store (juce::jlimit (ParamRanges::inputMinDb, ParamRanges::inputMaxDb, wanted));
+            pendingInputDb.store (juce::jlimit (ParamRanges::inputMinDb, ParamRanges::inputMaxDb, inputLearn.gainDb()));
             triggerAsyncUpdate();
         }
     }
@@ -1721,8 +1725,8 @@ void SwarmnessAudioProcessor::parameterChanged (const juce::String& parameterID,
 
 void SwarmnessAudioProcessor::startInputLearn() noexcept
 {
-    learnPeak.store (0.0f);
-    learnSamplesLeft.store ((int) (5.0 * currentSampleRate));
+    learnRestart.store (true);
+    learnSamplesLeft.store ((int) (InputLearn::kSeconds * currentSampleRate));
 }
 
 void SwarmnessAudioProcessor::handleAsyncUpdate()

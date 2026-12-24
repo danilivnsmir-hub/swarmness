@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "Parameters.h"
+#include "DSP/InputLearn.h"
 #include "DSP/OutputLimiter.h"
 #include "DSP/DoubleTracker.h"
 #include "DSP/HiveBlock.h"
@@ -198,7 +199,7 @@ public:
     void setInputSource (InputSource s) noexcept { inputSource = (int) s; }
     void setStandaloneInputHandling (bool on) noexcept { standaloneInput = on; }   // tests: as if running standalone
 
-    /** INPUT LEARN: listens for ~5 s and sets INPUT so the loudest peak lands at -12 dBFS. */
+    /** INPUT LEARN: listens for ~5 s and sets INPUT so hard picking lands where the factory presets expect it. */
     void startInputLearn() noexcept;
     bool isInputLearning() const noexcept { return learnSamplesLeft.load() > 0; }
     bool getUiMini() const noexcept       { return uiMini.load(); }
@@ -295,7 +296,9 @@ private:
     std::atomic<int> inputSource { 0 };
     bool standaloneInput = false;
     float inputEnv[2] { 0.0f, 0.0f };
-    std::atomic<float> learnPeak { 0.0f }, pendingInputDb { -1000.0f };
+    InputLearn inputLearn;
+    std::atomic<bool> learnRestart { false };
+    std::atomic<float> pendingInputDb { -1000.0f };
     std::atomic<bool> restoringState { false };
     juce::Array<juce::RangedAudioParameter*> learnableParams;   // index = binding param
     int indexOfParam (const juce::String& paramID) const noexcept;

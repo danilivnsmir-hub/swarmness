@@ -1142,26 +1142,57 @@ namespace
         check (p.getPresetManager().getCurrentPresetName() == names[last], "the last number of the list loads its preset (" + names[last] + ")");
     }
 
+    /** What LEARN sets INPUT to after hearing `in` (from +3 dB, to see that it leaves INPUT alone when it should). */
+    float learnedInputDb (const juce::AudioBuffer<float>& in, double sr, int blockSize)
+    {
+        SwarmnessAudioProcessor p;
+        resetToInit (p);
+        setParam (p, ParamIDs::input, 3.0f);
+        p.prepareToPlay (sr, blockSize);
+        p.startInputLearn();
+        juce::MidiBuffer midi;
+        for (int i = 0; i + blockSize <= in.getNumSamples(); i += blockSize)
+        {
+            juce::AudioBuffer<float> block (2, blockSize);
+            for (int ch = 0; ch < 2; ++ch)
+                block.copyFrom (ch, 0, in, ch, i, blockSize);
+            p.processBlock (block, midi);
+        }
+        p.flushPendingChanges();
+        check (! p.isInputLearning(), "LEARN is over after five seconds");
+        return p.getAPVTS().getRawParameterValue (ParamIDs::input)->load();
+    }
+
     void testInputLearn()
     {
         std::printf ("\nINPUT LEARN: five seconds of playing set the input gain\n");
         const double sr = 48000.0;
-        SwarmnessAudioProcessor p;
-        resetToInit (p);
-        p.prepareToPlay (sr, 256);
-        auto in = makeSine (sr, (int) (6.0 * sr), 220.0, 0.1f);   // peaks at -20 dBFS
-        p.startInputLearn();
-        juce::MidiBuffer midi;
-        for (int i = 0; i + 256 <= in.getNumSamples(); i += 256)
+        const int n = (int) (6.0 * sr);
+        for (int blockSize : { 64, 256, 2048 })
         {
-            juce::AudioBuffer<float> block (2, 256);
-            for (int ch = 0; ch < 2; ++ch)
-                block.copyFrom (ch, 0, in, ch, i, 256);
-            p.processBlock (block, midi);
+            const float db = learnedInputDb (makeSine (sr, n, 220.0, 0.1f), sr, blockSize);   // peaks at -20 dBFS
+            check (std::abs (db - 15.0f) < 0.3f, juce::String::formatted ("peaks at -20 dBFS -> INPUT %+.1f dB (expected +15, blocks of %d)", db, blockSize));
         }
-        p.flushPendingChanges();
-        const float db = p.getAPVTS().getRawParameterValue (ParamIDs::input)->load();
-        check (! p.isInputLearning() && std::abs (db - 8.0f) < 0.3f, juce::String::formatted ("peaks at -20 dBFS -> INPUT %+.1f dB (expected +8)", db));
+        // a hot guitar, like the recording the factory presets are levelled on: it stays about where it is
+        const float hot = learnedInputDb (makeSine (sr, n, 220.0, 0.56f), sr, 256);
+        check (std::abs (hot) < 0.3f, juce::String::formatted ("hard picking at -5 dBFS -> INPUT %+.1f dB (expected 0)", hot));
+
+        // a knock on the strings, 14 dB over the playing, does not turn the guitar down
+        auto knock = makeSine (sr, n, 220.0, 0.1f);
+        for (int ch = 0; ch < knock.getNumChannels(); ++ch)
+            for (int i = 0; i < 40; ++i)
+                knock.setSample (ch, (int) (2.0 * sr) + i, 0.5f);
+        const float k = learnedInputDb (knock, sr, 256);
+        check (std::abs (k - 15.0f) < 0.3f, juce::String::formatted ("the same with one knock at -6 dBFS -> INPUT %+.1f dB (expected +15)", k));
+
+        // nobody played: INPUT stays (it went to +18 dB)
+        juce::AudioBuffer<float> hiss (2, n);
+        juce::Random r (3);
+        for (int i = 0; i < n; ++i)
+            for (int ch = 0; ch < 2; ++ch)
+                hiss.setSample (ch, i, 0.0005f * (r.nextFloat() * 2.0f - 1.0f));
+        const float quiet = learnedInputDb (hiss, sr, 256);
+        check (std::abs (quiet - 3.0f) < 0.05f, juce::String::formatted ("only hiss: INPUT stays at %+.1f dB", quiet));
     }
 
     void testBlockCopy()

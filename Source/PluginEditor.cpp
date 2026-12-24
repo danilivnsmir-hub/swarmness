@@ -189,9 +189,9 @@ MainPanel::MainPanel (SwarmnessAudioProcessor& p)
     // OUTPUT
     inputKnob .attach (state, input,  "INPUT: input gain - how hard SMOKE, WASP, the AMP and the pitch tracking are hit. Aim for peaks in the green zone of the IN meter");
     addAndMakeVisible (inputKnob);
-    inMeter.setTargetZone (-18.0f, -6.0f);
+    inMeter.setTargetZone (-12.0f, -2.0f);
     inMeter.setTooltip ("Input level after INPUT - aim for peaks in the green zone");
-    learnButton.setTooltip ("LEARN: play your loudest for 5 seconds - INPUT is set so the peaks land at -12 dBFS");
+    learnButton.setTooltip ("LEARN: play hard for 5 seconds - INPUT is set to the level the presets are made for");
     learnButton.onClick = [this] { processor.startInputLearn(); };
     addAndMakeVisible (learnButton);
     attachButton (*this, outFreezeToggle, outFreeze, "FREEZE: holds what is sounding right now as a pad (the whole output) while you play on top. "
