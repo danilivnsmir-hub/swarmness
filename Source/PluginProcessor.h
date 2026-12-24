@@ -92,6 +92,7 @@ public:
         std::atomic<float> loopSeconds { 0.0f };         // LOOP: recorded so far / its length
         std::atomic<int>   autoStep { -1 };              // AUTO's step now playing (-1 = not running)
         std::atomic<int>   autoPressed { 0 };            // ...and the switches it holds (FootswitchPattern::Switch bits)
+        std::atomic<bool>  autoHostTempo { false };      // AUTO runs at the host's tempo (its own TEMPO rests)
         std::atomic<int>   wingStep { -1 };              // WINGS step now playing (-1 = none)
         std::atomic<float> reverbLevel { 0.0f };       // CRYPT wet peak
         std::atomic<float> delayLevel { 0.0f };        // HAUNT wet peak

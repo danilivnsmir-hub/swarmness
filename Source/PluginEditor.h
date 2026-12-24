@@ -8,6 +8,7 @@
 #include "GUI/Pages.h"
 #include "GUI/EffectPages.h"
 #include "GUI/TunerOverlay.h"
+#include "GUI/AutoPanel.h"
 #include "GUI/HelpOverlay.h"
 #include "GUI/MascotBrain.h"
 
@@ -178,6 +179,9 @@ private:
     juce::TextButton licenceButton;   // bottom-left: TRIAL - n DAYS / TRIAL OVER - ACTIVATE
     void refreshLicence();
     TunerOverlay tunerOverlay;
+    AutoPanel autoPanel;
+    PillToggle autoButton { "AUTO" };   // lit = AUTO is on; a click opens its panel
+    void placeAutoPanel();
 
     std::vector<std::unique_ptr<APVTS::ButtonAttachment>> buttonAttachments;
 

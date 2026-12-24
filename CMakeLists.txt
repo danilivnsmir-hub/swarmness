@@ -221,7 +221,8 @@ set(SWARMNESS_GUI_SOURCES
     Source/GUI/EffectPages.cpp
     Source/GUI/RigBar.cpp
     Source/GUI/HelpOverlay.cpp
-    Source/GUI/TunerOverlay.cpp)
+    Source/GUI/TunerOverlay.cpp
+    Source/GUI/AutoPanel.cpp)
 
 target_sources(Swarmness PRIVATE ${SWARMNESS_DSP_SOURCES} ${SWARMNESS_GUI_SOURCES})
 

@@ -4565,6 +4565,37 @@ namespace
         return nullptr;
     }
 
+    void testAutoPanel()
+    {
+        std::printf ("\nAUTO's panel\n");
+        const double sr = 48000.0;
+        SwarmnessAudioProcessor p;
+        resetToInit (p);
+        p.prepareToPlay (sr, 256);
+        p.getLicence().setDeveloperBuildForTesting (true);
+        std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+        auto* panel = findChildOfType<AutoPanel> (*editor);
+        if (panel == nullptr) { check (false, "AUTO has a panel"); return; }
+        panel->open();
+        auto mouse = [panel] (juce::Point<float> at)
+        {
+            return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), at, {}, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                     panel, panel, juce::Time::getCurrentTime(), at, juce::Time::getCurrentTime(), 1, false);
+        };
+        auto step = [&p] (int k) { return (int) p.getAPVTS().getRawParameterValue (ParamIDs::atStep[k])->load(); };
+        panel->mouseDown (mouse (panel->cellArea (2, 1).getCentre()));
+        for (int k = 2; k < 5; ++k)
+            panel->mouseDrag (mouse (panel->cellArea (0, k).getCentre()));   // (the stroke stays in its row)
+        panel->mouseUp (mouse ({}));
+        check (step (0) == 1 && step (1) == 4 && step (2) == 5 && step (3) == 4 && step (4) == 5 && step (5) == 0, "a stroke over VENOM's row presses it on four steps");
+        p.getUndo().undo();
+        check (step (1) == 0 && step (2) == 1 && step (4) == 1, "...and is one undo step");
+        panel->applySteps ({ 2, 0, 1 });
+        check (step (0) == 2 && step (2) == 1 && step (4) == 0 && (int) p.getAPVTS().getRawParameterValue (ParamIDs::atSteps)->load() == 3, "a ready-made pattern sets steps and length");
+        p.getUndo().undo();
+        check (step (0) == 1 && (int) p.getAPVTS().getRawParameterValue (ParamIDs::atSteps)->load() == 8, "...one undo step too");
+    }
+
     void testFuzzVoicing()
     {
         std::printf ("\nSMOKE picture: the voicing follows VOICE / SCOOP / TONE\n");
@@ -8694,6 +8725,7 @@ namespace
             { "ProgramChange", "program", testProgramChange },
             { "InputLearn", "learn", testInputLearn },
             { "FootswitchPattern", "auto", testFootswitchPattern },
+            { "AutoPanel", "auto", testAutoPanel },
             { "BlockCopy", "copy", testBlockCopy },
             { "OutputLimiter", "limiter", testOutputLimiter },
             { "OutputHold", "hold", testOutputHold },
@@ -9290,6 +9322,10 @@ int main (int argc, char** argv)
                     t->timerCallbackForTests();
             }
         }
+        for (int k = 6; k < argc; ++k)   // auto: AUTO's panel open
+            if (juce::String (argv[k]) == "auto")
+                if (auto* a = findChildOfType<AutoPanel> (*editor))
+                    a->open();
         if (infoShot)   // help mode, showing GAIN's help on the AMP page
         {
             auto* panel = findChildOfType<MainPanel> (*editor);

@@ -35,6 +35,7 @@ MainPanel::MainPanel (SwarmnessAudioProcessor& p)
       wingsView (p),
       presetBar (p.getPresetManager()),
       tunerOverlay (p.getTuner()),
+      autoPanel (p),
       switchModeSelector (param (state, ParamIDs::switchMode), { "MOMENTARY", "LATCH" }),
       licencePanel (p),
       oct1Switch   (param (state, ParamIDs::oct1),      "SHIFT A", Colours::accent,  false, [this] { return footswitchesMomentary(); }),
@@ -253,6 +254,13 @@ MainPanel::MainPanel (SwarmnessAudioProcessor& p)
     addAndMakeVisible (tunerButton);
     tunerButton.setTooltip ("TUNE: open the tuner (MUTE silences the output while it is open)");
     tunerButton.onClick = [this] { tunerOverlay.open(); };
+    addChildComponent (autoPanel);
+    addAndMakeVisible (autoButton);
+    autoButton.setClickingTogglesState (false);
+    autoButton.setTooltip ("AUTO: a pattern that presses the footswitches for you - all the time, once per pick, or while you hold one. "
+                           "Click: its panel; lit = on. Right-click: on / off, MIDI learn");
+    MidiLearnable::tag (autoButton, ParamIDs::atOn);
+    autoButton.onClick = [this] { if (autoPanel.isVisible()) autoPanel.close(); else autoPanel.open(); };
 
     Knob::alwaysShowValues = processor.getUiValues();
     presetBar.extraMenuItems = [this] (juce::PopupMenu& m)   // (the menu goes when the bar does)
@@ -359,7 +367,7 @@ void MainPanel::updateModeVisibility()
 {
     const bool deck = ! compact || mini;
     for (auto* c : std::initializer_list<juce::Component*> { &oct1Switch, &oct2Switch, &magicSwitch, &stingSwitch, &bypassSwitch, &sceneBar,
-                                                             &switchModeSelector, &inMeter, &outMeter, &volumeKnob, &outFreezeToggle, &outStopToggle, &loopButton })
+                                                             &switchModeSelector, &autoButton, &inMeter, &outMeter, &volumeKnob, &outFreezeToggle, &outStopToggle, &loopButton })
         c->setVisible (deck);
     for (auto* c : std::initializer_list<juce::Component*> { &inputKnob, &inGateKnob, &learnButton, &miniButton })
         c->setVisible (! compact);
@@ -370,6 +378,7 @@ void MainPanel::updateModeVisibility()
 void MainPanel::showPage (int page)
 {
     currentPage = page < 0 || page >= numPages ? (int) rigPage : page;
+    autoPanel.close();   // (it lies over the page)
     processor.setUiPage (currentPage);
     wasp.setVisible (! mini && currentPage == waspPage);
     ampCab.setVisible (! mini && currentPage == rigPage);
@@ -414,6 +423,7 @@ void MainPanel::resized()
     licencePanel.setBounds (getLocalBounds());
     tunerOverlay.setBounds (getLocalBounds());
     backdrop.setBounds (getLocalBounds());
+    placeAutoPanel();
     inMeter.setCaptionAbove (! compact);    // the deck letters IN / OUT like its knobs; the compact bottom row keeps them at the side
     outMeter.setCaptionAbove (! compact);
     if (compact)
@@ -447,7 +457,8 @@ void MainPanel::resized()
         const int plateY = mini ? 154 : 482, plateW = 628;
         footswitchArea = juce::Rectangle<float> ((float) (baseWidth - plateW) * 0.5f, (float) plateY, (float) plateW, 146.0f);
         const auto plate = footswitchArea.toNearestInt();
-        sceneBar.setBounds (plate.getX() + 10, plate.getY() + 8, 448, 30);
+        sceneBar.setBounds (plate.getX() + 10, plate.getY() + 8, 374, 30);
+        autoButton.setBounds (sceneBar.getRight() + 6, plate.getY() + 11, 66, 24);
         switchModeSelector.setBounds (plate.getRight() - 14 - 150, plate.getY() + 11, 150, 24);
         const int fy = plate.getY() + 38, fw = 92, fh = 104, spacing = 120;
         int x = plate.getCentreX() - (spacing * 4 + fw) / 2;
@@ -478,6 +489,13 @@ void MainPanel::resized()
     licenceButton.setBounds (76, getBaseHeight() - 25, 170, 20);
 }
 
+void MainPanel::placeAutoPanel()
+{
+    // over the page in the full view (the deck stays free); in the middle of the smaller windows
+    const auto room = compact || mini ? getLocalBounds() : pageBounds();
+    autoPanel.setBounds (room.withSizeKeepingCentre (AutoPanel::width, juce::jmin (AutoPanel::height, room.getHeight() - 4)));
+}
+
 void MainPanel::layoutCompact()
 {
     // the top row: PLAY | EDIT, the preset, TUNE, ?
@@ -503,7 +521,8 @@ void MainPanel::layoutCompact()
     }
 
     // PLAY: the scenes and the stomps large, VOLUME; MOMENTARY / LATCH, the meters, FREEZE and STOP along the bottom
-    sceneBar.setBounds (12, 56, compactWidth - 24, 46);
+    sceneBar.setBounds (12, 56, compactWidth - 24 - 96, 46);
+    autoButton.setBounds (compactWidth - 12 - 84, 64, 84, 30);
     const int fy = 110, fw = 128, fh = 200, spacing = 136;
     int x = 22;
     for (auto* f : { &oct1Switch, &oct2Switch, &magicSwitch, &stingSwitch, &bypassSwitch })
@@ -659,9 +678,15 @@ void MainPanel::tick()
     updateMascot (juce::jmax (inL, inR), limiting);
 
     // Octave LEDs also light when a stomp drags them in through LINK.
-    const bool venom = paramOn (ParamIDs::magicHold), sting = paramOn (ParamIDs::stingHold);
-    oct1Switch.setLitExternally ((venom && paramOn (ParamIDs::linkOct1)) || (sting && paramOn (ParamIDs::stingShiftA)));
-    oct2Switch.setLitExternally ((venom && paramOn (ParamIDs::linkOct2)) || (sting && paramOn (ParamIDs::stingShiftB)));
+    const int pressed = paramOn (ParamIDs::atOn) ? meters.autoPressed.load() : 0;   // AUTO's step
+    const bool venom = paramOn (ParamIDs::magicHold) || (pressed & FootswitchPattern::venom) != 0;
+    const bool sting = paramOn (ParamIDs::stingHold) || (pressed & FootswitchPattern::sting) != 0;
+    magicSwitch.setLitExternally ((pressed & FootswitchPattern::venom) != 0);
+    stingSwitch.setLitExternally ((pressed & FootswitchPattern::sting) != 0);
+    autoButton.setToggleState (paramOn (ParamIDs::atOn), juce::dontSendNotification);
+    autoPanel.tick();
+    oct1Switch.setLitExternally ((pressed & FootswitchPattern::shiftA) != 0 || (venom && paramOn (ParamIDs::linkOct1)) || (sting && paramOn (ParamIDs::stingShiftA)));
+    oct2Switch.setLitExternally ((pressed & FootswitchPattern::shiftB) != 0 || (venom && paramOn (ParamIDs::linkOct2)) || (sting && paramOn (ParamIDs::stingShiftB)));
     // Footswitch captions follow the SHIFT intervals
     const int a = juce::roundToInt (state.getRawParameterValue (ParamIDs::shiftA)->load());
     const int b = juce::roundToInt (state.getRawParameterValue (ParamIDs::shiftB)->load());
@@ -897,6 +922,9 @@ juce::PopupMenu MainPanel::midiMenu (const juce::String& paramID, int value, int
         const bool isSwitch = dynamic_cast<juce::AudioParameterBool*> (param) != nullptr;
         const bool isChoice = dynamic_cast<juce::AudioParameterChoice*> (param) != nullptr;
         const bool isFootswitch = isFootswitchParameter (paramID);
+        if (paramID == ParamIDs::atOn)
+            menu.addItem ("AUTO on", true, param->getValue() >= 0.5f,
+                          [param] { param->beginChangeGesture(); param->setValueNotifyingHost (param->getValue() >= 0.5f ? 0.0f : 1.0f); param->endChangeGesture(); });
         if (paramID == ParamIDs::magicHold || paramID == ParamIDs::stingHold)
             addStompWiring (menu, paramID == ParamIDs::magicHold);
         // the output FREEZE / STOP times (also automatable parameters)

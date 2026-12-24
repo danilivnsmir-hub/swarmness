@@ -464,6 +464,7 @@ void SwarmnessAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
         processSlice (slice, readTransport (done));
         done += n;
     }
+    meters.autoHostTempo.store (on (p.atSync) && start.hasTempo, std::memory_order_relaxed);
     meters.autoStep.store (autoPattern.step(), std::memory_order_relaxed);
     meters.autoPressed.store (autoPattern.pressed(), std::memory_order_relaxed);
 }
